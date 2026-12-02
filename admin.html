@@ -157,6 +157,23 @@
       align-items: center;
     }
     .jadwal-kartu-item:last-child { margin-bottom: 0; }
+
+    .wa-draft-box {
+      background: #f8fafc;
+      border: 1.5px solid #0f766e;
+      border-radius: 12px;
+      padding: 14px;
+      margin-bottom: 16px;
+    }
+    .wa-draft-box textarea {
+      width: 100%;
+      min-height: 170px;
+      font-family: ui-monospace, SFMono-Regular, Menlo, monospace;
+      font-size: 12.5px;
+      line-height: 1.5;
+      margin-top: 8px;
+      margin-bottom: 10px;
+    }
     .hidden { display: none !important; }
 
     @media print {
@@ -226,7 +243,7 @@
 
       <div class="tabs no-print">
         <button class="tab-btn active" onclick="switchTab('sesi', this)">Jadwal, Sesi &amp; Token</button>
-        <button class="tab-btn" onclick="switchTab('kartu', this)">Kartu Peserta &amp; Kirim WA</button>
+        <button class="tab-btn" onclick="switchTab('kartu', this)">Kartu Peserta &amp; Format WA</button>
         <button class="tab-btn" onclick="switchTab('pantau', this)">Pemantauan &amp; Rekap Hasil</button>
         <button class="tab-btn" onclick="switchTab('bantuan', this)">Bantuan &amp; Kendala (<span id="badgeTabBantuan">0</span>)</button>
       </div>
@@ -311,20 +328,19 @@
         </div>
       </div>
 
-      <!-- TAB 2: KARTU PESERTA, IZIN MAPEL & KIRIM WA FONNTE -->
+      <!-- TAB 2: KARTU PESERTA, IZIN MAPEL & FORMAT WA SIAP SALIN -->
       <div id="tab-kartu" class="card hidden">
         <div class="toolbar no-print">
-          <h3 style="margin:0; margin-right:auto;">Kartu Peserta, Izin Mapel &amp; Kirim WA (Fonnte)</h3>
+          <h3 style="margin:0; margin-right:auto;">Kartu Peserta, Izin Mapel &amp; Format WA Siap Salin</h3>
           <select id="filterKelasKartu" onchange="renderKartuPeserta()">
             <option value="">Semua Kelas</option>
           </select>
           <input id="cariPesertaKartu" type="text" placeholder="Cari nama / no. peserta / WA..." oninput="renderKartuPeserta()" />
           <label style="font-size:12.5px; display:flex; align-items:center; gap:5px;">
-            <input id="sertakanTokenWa" type="checkbox" checked /> Sertakan Token di WA
+            <input id="sertakanTokenWa" type="checkbox" checked onchange="refreshDraftAktifJikaAda()" /> Sertakan Token
           </label>
-          <button type="button" class="btn-green" onclick="kirimWaKelasTerfilter()">Kirim WA Kelas Ini</button>
           <label style="font-size:12.5px; display:flex; align-items:center; gap:5px;">
-            <input id="tampilTokenKartu" type="checkbox" checked onchange="renderKartuPeserta()" /> Tampilkan Token
+            <input id="tampilTokenKartu" type="checkbox" checked onchange="renderKartuPeserta()" /> Tampilkan Token di Kartu
           </label>
           <label style="font-size:12.5px; display:flex; align-items:center; gap:5px;">
             <input id="tampilSemuaSesiKartu" type="checkbox" checked onchange="renderKartuPeserta()" /> Semua Sesi Kelas
@@ -332,8 +348,23 @@
           <button class="btn-blue" onclick="window.print()">Cetak Kartu</button>
         </div>
 
+        <div id="waDraftBox" class="wa-draft-box no-print hidden">
+          <div style="display:flex; justify-content:space-between; align-items:center; gap:8px; flex-wrap:wrap;">
+            <div>
+              <strong style="font-size:13.5px; color:#0f766e;">Format Pesan WA Siap Salin</strong>
+              <span id="waDraftTargetInfo" style="font-size:12px; color:#475569; margin-left:8px;"></span>
+            </div>
+            <div style="display:flex; gap:8px; flex-wrap:wrap;">
+              <button type="button" class="btn-green" onclick="salinTeksDraftWa()">Salin Teks ke Clipboard</button>
+              <a id="waDraftDirectLink" href="#" target="_blank" rel="noopener" style="background:#0f766e; color:#fff; padding:8px 12px; border-radius:8px; text-decoration:none; font-size:12.5px; font-weight:700;">Buka Chat WA</a>
+              <button type="button" class="btn-gray" onclick="tutupDraftWa()">Tutup</button>
+            </div>
+          </div>
+          <textarea id="waDraftTextarea"></textarea>
+        </div>
+
         <p class="no-print" style="font-size:12px; color:#64748b; margin-top:-4px;">
-          Isi <strong>No. WA</strong> (contoh <code>6281234567890</code>) dan <strong>Mapel Izin</strong> (<code>SEMUA</code> atau kode mapel khusus seperti <code>BIN-07, TRK-07</code>), lalu klik <strong>Kirim WA</strong> untuk mengirim No. Peserta &amp; Token langsung ke WA peserta via Fonnte.
+          Klik <strong>Format WA</strong> pada peserta untuk memunculkan teks siap salin (berisi <strong>Nomor Peserta</strong>, <strong>Jadwal</strong>, <strong>Token</strong>, dan <strong>Link Ujian</strong>), lalu salin dan kirim manual ke WA masing-masing.
         </p>
 
         <div style="overflow-x:auto;" class="no-print">
@@ -419,9 +450,19 @@
     let prevHasilCount = null;
     let prevBantuanBaruCount = null;
     let autoRefreshTimer = null;
+    let activeWaNoPeserta = '';
+    let activeWaIdSafe = '';
 
     function esc(s) {
       return String(s || '').replace(/&/g, '&amp;').replace(/</g, '&lt;').replace(/>/g, '&gt;').replace(/"/g, '&quot;');
+    }
+
+    function normalisasiWa(noRaw) {
+      let digits = String(noRaw || '').replace(/\D/g, '');
+      if (!digits) return '';
+      if (digits.startsWith('0')) digits = '62' + digits.slice(1);
+      if (digits.startsWith('8')) digits = '62' + digits;
+      return digits;
     }
 
     function playNotifBeep() {
@@ -699,6 +740,110 @@
       });
     }
 
+    function susunFormatWaPeserta(peserta, sertakanToken) {
+      const sesiKelas = Array.isArray(peserta.daftar_sesi_kelas) ? peserta.daftar_sesi_kelas : [];
+      const lines = [
+        '*KARTU PESERTA CBT ASAS DARING*',
+        '*SMP Nurul Abror Al-Robbaniyin*',
+        '--------------------------------',
+        `Nama        : *${peserta.nama_siswa}*`,
+        `Kelas       : *${peserta.kelas}*`,
+        `No. Peserta : *${peserta.no_peserta}*`,
+        `Link Ujian  : ${URL_UJIAN_SISWA}`,
+        '',
+        '*Jadwal & Akses Sesi:*'
+      ];
+
+      if (sesiKelas.length === 0) {
+        lines.push('- Belum ada jadwal sesi terdaftar untuk kelas ini.');
+      } else {
+        sesiKelas.forEach(sk => {
+          const waktu = ringkasJadwalPendek(sk.jadwal);
+          const tokenText = sertakanToken
+            ? `Token: *${sk.token_sesi || '-'}*`
+            : 'Token: _(diberikan menjelang sesi)_';
+          lines.push(`• *${sk.kode_mapel}* (${sk.nama_mapel})`);
+          if (waktu && waktu !== '-') lines.push(`  Jadwal: ${waktu}`);
+          lines.push(`  ${tokenText}`);
+        });
+      }
+
+      lines.push('');
+      lines.push('Gunakan *Nomor Peserta* untuk masuk dan *Token* untuk mulai mengerjakan. Bila ada kendala, gunakan menu *Bantuan* di halaman ujian.');
+      return lines.join('\n');
+    }
+
+    async function salinKeClipboard(teks) {
+      if (navigator.clipboard && navigator.clipboard.writeText) {
+        await navigator.clipboard.writeText(teks);
+        return true;
+      }
+      const ta = document.createElement('textarea');
+      ta.value = teks;
+      document.body.appendChild(ta);
+      ta.select();
+      const ok = document.execCommand('copy');
+      document.body.removeChild(ta);
+      return ok;
+    }
+
+    async function bukaFormatWaPeserta(noPeserta, idSafe) {
+      const peserta = dashData.peserta.find(p => p.no_peserta === noPeserta);
+      if (!peserta) return;
+
+      const inputWa = document.getElementById('nowa_' + idSafe);
+      const waTampil = inputWa ? inputWa.value.trim() : (peserta.no_wa || '');
+      const sertakanToken = document.getElementById('sertakanTokenWa').checked;
+      const pesan = susunFormatWaPeserta(peserta, sertakanToken);
+
+      activeWaNoPeserta = noPeserta;
+      activeWaIdSafe = idSafe;
+
+      document.getElementById('waDraftBox').classList.remove('hidden');
+      document.getElementById('waDraftTargetInfo').textContent =
+        `${peserta.nama_siswa} (${peserta.kelas}) • No. WA: ${waTampil || 'belum diisi'}`;
+      document.getElementById('waDraftTextarea').value = pesan;
+
+      const waDigits = normalisasiWa(waTampil);
+      const linkBtn = document.getElementById('waDraftDirectLink');
+      if (waDigits) {
+        linkBtn.href = `https://wa.me/${waDigits}?text=${encodeURIComponent(pesan)}`;
+        linkBtn.style.pointerEvents = 'auto';
+        linkBtn.style.opacity = '1';
+      } else {
+        linkBtn.href = '#';
+        linkBtn.style.pointerEvents = 'none';
+        linkBtn.style.opacity = '0.5';
+      }
+
+      try {
+        await salinKeClipboard(pesan);
+        document.getElementById('toastText').textContent =
+          `Format WA untuk ${peserta.nama_siswa} (${noPeserta}) sudah disalin ke clipboard.`;
+      } catch (_) {}
+
+      document.getElementById('waDraftBox').scrollIntoView({ behavior: 'smooth', block: 'nearest' });
+    }
+
+    function refreshDraftAktifJikaAda() {
+      if (activeWaNoPeserta && !document.getElementById('waDraftBox').classList.contains('hidden')) {
+        bukaFormatWaPeserta(activeWaNoPeserta, activeWaIdSafe);
+      }
+    }
+
+    async function salinTeksDraftWa() {
+      const teks = document.getElementById('waDraftTextarea').value;
+      if (!teks) return;
+      await salinKeClipboard(teks);
+      alert('Format pesan WA berhasil disalin ke clipboard.');
+    }
+
+    function tutupDraftWa() {
+      activeWaNoPeserta = '';
+      activeWaIdSafe = '';
+      document.getElementById('waDraftBox').classList.add('hidden');
+    }
+
     function renderKartuPeserta() {
       const list = getFilteredPeserta();
       const tbody = document.getElementById('pesertaTableBody');
@@ -745,8 +890,8 @@
             <button class="btn-blue" onclick="simpanDataPeserta('${esc(p.no_peserta)}', '${idSafe}')">
               Simpan
             </button>
-            <button class="btn-green" onclick="kirimWaSatuPeserta('${esc(p.no_peserta)}', '${idSafe}')">
-              Kirim WA
+            <button class="btn-green" onclick="bukaFormatWaPeserta('${esc(p.no_peserta)}', '${idSafe}')">
+              Format WA
             </button>
           </td>
         `;
@@ -802,40 +947,6 @@
       const mapelVal = document.getElementById('mapelizin_' + idSafe).value.trim().toUpperCase();
       const waVal = document.getElementById('nowa_' + idSafe).value.trim();
       await ubahIzin(noPeserta, null, mapelVal || 'SEMUA', waVal);
-    }
-
-    async function kirimWaSatuPeserta(noPeserta, idSafe) {
-      const waVal = document.getElementById('nowa_' + idSafe).value.trim();
-      const sertakanToken = document.getElementById('sertakanTokenWa').checked;
-
-      const json = await apiPost({
-        action: 'admin_kirim_wa_kartu',
-        no_peserta: noPeserta,
-        no_wa: waVal,
-        sertakan_token: sertakanToken,
-        url_ujian: URL_UJIAN_SISWA
-      });
-      alert(json.message);
-      if (json.ok) await loadDashboard(true);
-    }
-
-    async function kirimWaKelasTerfilter() {
-      const kelasDipilih = document.getElementById('filterKelasKartu').value;
-      const sertakanToken = document.getElementById('sertakanTokenWa').checked;
-      const labelKelas = kelasDipilih ? `kelas ${kelasDipilih}` : 'SEMUA kelas';
-      const labelToken = sertakanToken ? 'DENGAN TOKEN' : 'TANPA TOKEN';
-
-      const ok = confirm(`Kirim kartu peserta (${labelToken}) via Fonnte ke peserta pada ${labelKelas}?`);
-      if (!ok) return;
-
-      const json = await apiPost({
-        action: 'admin_kirim_wa_kelas',
-        kelas: kelasDipilih,
-        sertakan_token: sertakanToken,
-        url_ujian: URL_UJIAN_SISWA
-      });
-      alert(json.message);
-      if (json.ok) await loadDashboard(true);
     }
 
     function getFilteredHasil() {
