@@ -7,7 +7,7 @@
   <style>
     * { box-sizing: border-box; font-family: system-ui, -apple-system, sans-serif; }
     body { margin: 0; background: #f1f5f9; color: #0f172a; }
-    .wrap { max-width: 1220px; margin: 0 auto; padding: 20px 16px 40px; }
+    .wrap { max-width: 1240px; margin: 0 auto; padding: 20px 16px 40px; }
     .header {
       background: linear-gradient(135deg, #0f766e, #115e59);
       color: #fff;
@@ -72,6 +72,7 @@
     input, select, textarea { padding: 7px 9px; border: 1px solid #cbd5e1; border-radius: 8px; font-size: 12.5px; background: #fff; }
     button { cursor: pointer; border: none; border-radius: 8px; padding: 8px 12px; font-size: 12.5px; font-weight: 700; }
     .btn-primary { background: #0f766e; color: #fff; }
+    .btn-green { background: #16a34a; color: #fff; }
     .btn-blue { background: #1d4ed8; color: #fff; }
     .btn-amber { background: #d97706; color: #fff; }
     .btn-red { background: #dc2626; color: #fff; }
@@ -225,7 +226,7 @@
 
       <div class="tabs no-print">
         <button class="tab-btn active" onclick="switchTab('sesi', this)">Jadwal, Sesi &amp; Token</button>
-        <button class="tab-btn" onclick="switchTab('kartu', this)">Kartu Peserta &amp; Izin Mapel</button>
+        <button class="tab-btn" onclick="switchTab('kartu', this)">Kartu Peserta &amp; Kirim WA</button>
         <button class="tab-btn" onclick="switchTab('pantau', this)">Pemantauan &amp; Rekap Hasil</button>
         <button class="tab-btn" onclick="switchTab('bantuan', this)">Bantuan &amp; Kendala (<span id="badgeTabBantuan">0</span>)</button>
       </div>
@@ -310,14 +311,18 @@
         </div>
       </div>
 
-      <!-- TAB 2: KARTU PESERTA & IZIN MAPEL -->
+      <!-- TAB 2: KARTU PESERTA, IZIN MAPEL & KIRIM WA FONNTE -->
       <div id="tab-kartu" class="card hidden">
         <div class="toolbar no-print">
-          <h3 style="margin:0; margin-right:auto;">Kartu Peserta Daring &amp; Izin Mapel Khusus</h3>
+          <h3 style="margin:0; margin-right:auto;">Kartu Peserta, Izin Mapel &amp; Kirim WA (Fonnte)</h3>
           <select id="filterKelasKartu" onchange="renderKartuPeserta()">
             <option value="">Semua Kelas</option>
           </select>
-          <input id="cariPesertaKartu" type="text" placeholder="Cari nama / no. peserta..." oninput="renderKartuPeserta()" />
+          <input id="cariPesertaKartu" type="text" placeholder="Cari nama / no. peserta / WA..." oninput="renderKartuPeserta()" />
+          <label style="font-size:12.5px; display:flex; align-items:center; gap:5px;">
+            <input id="sertakanTokenWa" type="checkbox" checked /> Sertakan Token di WA
+          </label>
+          <button type="button" class="btn-green" onclick="kirimWaKelasTerfilter()">Kirim WA Kelas Ini</button>
           <label style="font-size:12.5px; display:flex; align-items:center; gap:5px;">
             <input id="tampilTokenKartu" type="checkbox" checked onchange="renderKartuPeserta()" /> Tampilkan Token
           </label>
@@ -328,7 +333,7 @@
         </div>
 
         <p class="no-print" style="font-size:12px; color:#64748b; margin-top:-4px;">
-          Isi <strong>Mapel Izin</strong> dengan <code>SEMUA</code> (atau kosongkan) untuk semua mapel sesuai kelas, atau tulis kode mapel khusus (misalnya <code>BIN-07, TARIKH-07</code>) bagi siswa yang izin mendadak/sakit hanya untuk mapel tertentu.
+          Isi <strong>No. WA</strong> (contoh <code>6281234567890</code>) dan <strong>Mapel Izin</strong> (<code>SEMUA</code> atau kode mapel khusus seperti <code>BIN-07, TRK-07</code>), lalu klik <strong>Kirim WA</strong> untuk mengirim No. Peserta &amp; Token langsung ke WA peserta via Fonnte.
         </p>
 
         <div style="overflow-x:auto;" class="no-print">
@@ -338,11 +343,12 @@
                 <th>No. Peserta</th>
                 <th>Nama Siswa</th>
                 <th>Kelas</th>
+                <th>No. WA</th>
                 <th>Sesi Terdaftar (Kelas)</th>
                 <th>Mapel Izin</th>
                 <th>Status Izin</th>
                 <th>Status Ujian</th>
-                <th>Aksi Izin</th>
+                <th>Aksi</th>
               </tr>
             </thead>
             <tbody id="pesertaTableBody"></tbody>
@@ -406,6 +412,8 @@
 
   <script>
     const API_URL = 'https://script.google.com/macros/s/AKfycbw6NyO_oB5eYMA0in5_fR68GjREyEmVYbvzRfuu0BNS04wwy6bqsA9eFEZZa2qYjZSJEA/exec';
+    const URL_UJIAN_SISWA = window.location.href.replace(/admin\.html(\?.*)?$/i, 'index.html');
+
     let adminPin = '';
     let dashData = { sesi: [], peserta: [], hasil: [], bantuan: [] };
     let prevHasilCount = null;
@@ -685,6 +693,7 @@
           p.no_peserta.toLowerCase().includes(q) ||
           p.nama_siswa.toLowerCase().includes(q) ||
           p.kelas.toLowerCase().includes(q) ||
+          String(p.no_wa || '').toLowerCase().includes(q) ||
           String(p.mapel_izin || '').toLowerCase().includes(q);
         return matchKelas && matchQ;
       });
@@ -718,20 +727,26 @@
           <td>${esc(p.nama_siswa)}</td>
           <td>${esc(p.kelas)}</td>
           <td>
+            <input type="text" id="nowa_${idSafe}" value="${esc(p.no_wa || '')}" placeholder="6281234567890" style="width:128px;" />
+          </td>
+          <td>
             <strong>${sesiKelas.length} paket sesi</strong>
             <span class="sub-note">${esc(ringkasanSesiTabel)}</span>
           </td>
           <td>
-            <input type="text" id="mapelizin_${idSafe}" value="${esc(p.mapel_izin || 'SEMUA')}" placeholder="SEMUA atau BIN-07, TRK-07" style="width:145px; text-transform:uppercase;" />
+            <input type="text" id="mapelizin_${idSafe}" value="${esc(p.mapel_izin || 'SEMUA')}" placeholder="SEMUA atau BIN-07, TRK-07" style="width:130px; text-transform:uppercase;" />
           </td>
           <td><span class="badge ${aktif ? 'b-open' : 'b-close'}">${aktif ? 'AKTIF' : 'NONAKTIF'}</span></td>
           <td>${p.sudah_submit ? `<span class="badge b-done">Selesai (${p.nilai_terakhir})</span>` : 'Belum'}</td>
           <td style="display:flex; gap:5px; flex-wrap:wrap;">
-            <button class="btn-gray" onclick="ubahIzin('${esc(p.no_peserta)}', '${aktif ? 'NONAKTIF' : 'AKTIF'}', null)">
+            <button class="btn-gray" onclick="ubahIzin('${esc(p.no_peserta)}', '${aktif ? 'NONAKTIF' : 'AKTIF'}', null, null)">
               Set ${aktif ? 'Nonaktif' : 'Aktif'}
             </button>
-            <button class="btn-blue" onclick="simpanMapelIzin('${esc(p.no_peserta)}', '${idSafe}')">
-              Simpan Mapel
+            <button class="btn-blue" onclick="simpanDataPeserta('${esc(p.no_peserta)}', '${idSafe}')">
+              Simpan
+            </button>
+            <button class="btn-green" onclick="kirimWaSatuPeserta('${esc(p.no_peserta)}', '${idSafe}')">
+              Kirim WA
             </button>
           </td>
         `;
@@ -761,6 +776,7 @@
           </div>
           <div class="kartu-row"><span class="kartu-label">No. Peserta</span><span class="kartu-val">${esc(p.no_peserta)}</span></div>
           <div class="kartu-row"><span class="kartu-label">Nama</span><span class="kartu-val">${esc(p.nama_siswa)}</span></div>
+          <div class="kartu-row"><span class="kartu-label">No. WA</span><span class="kartu-val">${esc(p.no_wa || '-')}</span></div>
           <div class="kartu-row"><span class="kartu-label">Izin Daring</span><span class="kartu-val">${aktif ? 'AKTIF' : 'NONAKTIF'} (${esc(p.mapel_izin || 'SEMUA')})</span></div>
           <div class="jadwal-kartu-list">
             <div style="font-size:11px; font-weight:700; color:#334155; margin-bottom:5px;">Jadwal &amp; Token Sesi Kelas:</div>
@@ -771,19 +787,55 @@
       });
     }
 
-    async function ubahIzin(noPeserta, statusBaru, mapelIzinVal) {
+    async function ubahIzin(noPeserta, statusBaru, mapelIzinVal, noWaVal) {
       const payload = { action: 'admin_update_izin', no_peserta: noPeserta };
       if (statusBaru !== null) payload.status_izin = statusBaru;
       if (mapelIzinVal !== null) payload.mapel_izin = mapelIzinVal;
+      if (noWaVal !== null) payload.no_wa = noWaVal;
 
       const json = await apiPost(payload);
       alert(json.message);
       if (json.ok) await loadDashboard(true);
     }
 
-    async function simpanMapelIzin(noPeserta, idSafe) {
-      const val = document.getElementById('mapelizin_' + idSafe).value.trim().toUpperCase();
-      await ubahIzin(noPeserta, null, val || 'SEMUA');
+    async function simpanDataPeserta(noPeserta, idSafe) {
+      const mapelVal = document.getElementById('mapelizin_' + idSafe).value.trim().toUpperCase();
+      const waVal = document.getElementById('nowa_' + idSafe).value.trim();
+      await ubahIzin(noPeserta, null, mapelVal || 'SEMUA', waVal);
+    }
+
+    async function kirimWaSatuPeserta(noPeserta, idSafe) {
+      const waVal = document.getElementById('nowa_' + idSafe).value.trim();
+      const sertakanToken = document.getElementById('sertakanTokenWa').checked;
+
+      const json = await apiPost({
+        action: 'admin_kirim_wa_kartu',
+        no_peserta: noPeserta,
+        no_wa: waVal,
+        sertakan_token: sertakanToken,
+        url_ujian: URL_UJIAN_SISWA
+      });
+      alert(json.message);
+      if (json.ok) await loadDashboard(true);
+    }
+
+    async function kirimWaKelasTerfilter() {
+      const kelasDipilih = document.getElementById('filterKelasKartu').value;
+      const sertakanToken = document.getElementById('sertakanTokenWa').checked;
+      const labelKelas = kelasDipilih ? `kelas ${kelasDipilih}` : 'SEMUA kelas';
+      const labelToken = sertakanToken ? 'DENGAN TOKEN' : 'TANPA TOKEN';
+
+      const ok = confirm(`Kirim kartu peserta (${labelToken}) via Fonnte ke peserta pada ${labelKelas}?`);
+      if (!ok) return;
+
+      const json = await apiPost({
+        action: 'admin_kirim_wa_kelas',
+        kelas: kelasDipilih,
+        sertakan_token: sertakanToken,
+        url_ujian: URL_UJIAN_SISWA
+      });
+      alert(json.message);
+      if (json.ok) await loadDashboard(true);
     }
 
     function getFilteredHasil() {
