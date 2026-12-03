@@ -167,7 +167,7 @@
     }
     .wa-draft-box textarea {
       width: 100%;
-      min-height: 170px;
+      min-height: 185px;
       font-family: ui-monospace, SFMono-Regular, Menlo, monospace;
       font-size: 12.5px;
       line-height: 1.5;
@@ -335,7 +335,7 @@
           <select id="filterKelasKartu" onchange="renderKartuPeserta()">
             <option value="">Semua Kelas</option>
           </select>
-          <input id="cariPesertaKartu" type="text" placeholder="Cari nama / no. peserta / WA..." oninput="renderKartuPeserta()" />
+          <input id="cariPesertaKartu" type="text" placeholder="Cari nama / no. peserta / keterangan..." oninput="renderKartuPeserta()" />
           <label style="font-size:12.5px; display:flex; align-items:center; gap:5px;">
             <input id="sertakanTokenWa" type="checkbox" checked onchange="refreshDraftAktifJikaAda()" /> Sertakan Token
           </label>
@@ -364,7 +364,7 @@
         </div>
 
         <p class="no-print" style="font-size:12px; color:#64748b; margin-top:-4px;">
-          Klik <strong>Format WA</strong> pada peserta untuk memunculkan teks siap salin (berisi <strong>Nomor Peserta</strong>, <strong>Jadwal</strong>, <strong>Token</strong>, dan <strong>Link Ujian</strong>), lalu salin dan kirim manual ke WA masing-masing.
+          Isi <strong>Keterangan</strong> (misalnya <code>Sakit</code>, <code>Bepergian</code>, atau alasan lain) bila ingin dicantumkan di kartu maupun pesan WA, klik <strong>Simpan</strong>, lalu klik <strong>Format WA</strong> untuk menyalin teks siap kirim.
         </p>
 
         <div style="overflow-x:auto;" class="no-print">
@@ -374,6 +374,7 @@
                 <th>No. Peserta</th>
                 <th>Nama Siswa</th>
                 <th>Kelas</th>
+                <th>Keterangan</th>
                 <th>No. WA</th>
                 <th>Sesi Terdaftar (Kelas)</th>
                 <th>Mapel Izin</th>
@@ -734,14 +735,17 @@
           p.no_peserta.toLowerCase().includes(q) ||
           p.nama_siswa.toLowerCase().includes(q) ||
           p.kelas.toLowerCase().includes(q) ||
+          String(p.keterangan || '').toLowerCase().includes(q) ||
           String(p.no_wa || '').toLowerCase().includes(q) ||
           String(p.mapel_izin || '').toLowerCase().includes(q);
         return matchKelas && matchQ;
       });
     }
 
-    function susunFormatWaPeserta(peserta, sertakanToken) {
+    function susunFormatWaPeserta(peserta, sertakanToken, keteranganOverride) {
       const sesiKelas = Array.isArray(peserta.daftar_sesi_kelas) ? peserta.daftar_sesi_kelas : [];
+      const ketFinal = (keteranganOverride !== undefined ? String(keteranganOverride).trim() : String(peserta.keterangan || '').trim()) || '-';
+
       const lines = [
         '*KARTU PESERTA CBT ASAS DARING*',
         '*SMP Nurul Abror Al-Robbaniyin*',
@@ -749,6 +753,7 @@
         `Nama        : *${peserta.nama_siswa}*`,
         `Kelas       : *${peserta.kelas}*`,
         `No. Peserta : *${peserta.no_peserta}*`,
+        `Keterangan  : *${ketFinal}*`,
         `Link Ujian  : ${URL_UJIAN_SISWA}`,
         '',
         '*Jadwal & Akses Sesi:*'
@@ -792,16 +797,18 @@
       if (!peserta) return;
 
       const inputWa = document.getElementById('nowa_' + idSafe);
+      const inputKet = document.getElementById('ket_' + idSafe);
       const waTampil = inputWa ? inputWa.value.trim() : (peserta.no_wa || '');
+      const ketTampil = inputKet ? inputKet.value.trim() : (peserta.keterangan || '');
       const sertakanToken = document.getElementById('sertakanTokenWa').checked;
-      const pesan = susunFormatWaPeserta(peserta, sertakanToken);
+      const pesan = susunFormatWaPeserta(peserta, sertakanToken, ketTampil);
 
       activeWaNoPeserta = noPeserta;
       activeWaIdSafe = idSafe;
 
       document.getElementById('waDraftBox').classList.remove('hidden');
       document.getElementById('waDraftTargetInfo').textContent =
-        `${peserta.nama_siswa} (${peserta.kelas}) • No. WA: ${waTampil || 'belum diisi'}`;
+        `${peserta.nama_siswa} (${peserta.kelas}) • Ket: ${ketTampil || '-'} • No. WA: ${waTampil || 'belum diisi'}`;
       document.getElementById('waDraftTextarea').value = pesan;
 
       const waDigits = normalisasiWa(waTampil);
@@ -872,19 +879,22 @@
           <td>${esc(p.nama_siswa)}</td>
           <td>${esc(p.kelas)}</td>
           <td>
-            <input type="text" id="nowa_${idSafe}" value="${esc(p.no_wa || '')}" placeholder="6281234567890" style="width:128px;" />
+            <input type="text" id="ket_${idSafe}" value="${esc(p.keterangan || '')}" placeholder="Sakit / Bepergian / Izin" style="width:128px;" />
+          </td>
+          <td>
+            <input type="text" id="nowa_${idSafe}" value="${esc(p.no_wa || '')}" placeholder="6281234567890" style="width:124px;" />
           </td>
           <td>
             <strong>${sesiKelas.length} paket sesi</strong>
             <span class="sub-note">${esc(ringkasanSesiTabel)}</span>
           </td>
           <td>
-            <input type="text" id="mapelizin_${idSafe}" value="${esc(p.mapel_izin || 'SEMUA')}" placeholder="SEMUA atau BIN-07, TRK-07" style="width:130px; text-transform:uppercase;" />
+            <input type="text" id="mapelizin_${idSafe}" value="${esc(p.mapel_izin || 'SEMUA')}" placeholder="SEMUA atau BIN-07, TRK-07" style="width:126px; text-transform:uppercase;" />
           </td>
           <td><span class="badge ${aktif ? 'b-open' : 'b-close'}">${aktif ? 'AKTIF' : 'NONAKTIF'}</span></td>
           <td>${p.sudah_submit ? `<span class="badge b-done">Selesai (${p.nilai_terakhir})</span>` : 'Belum'}</td>
           <td style="display:flex; gap:5px; flex-wrap:wrap;">
-            <button class="btn-gray" onclick="ubahIzin('${esc(p.no_peserta)}', '${aktif ? 'NONAKTIF' : 'AKTIF'}', null, null)">
+            <button class="btn-gray" onclick="ubahIzin('${esc(p.no_peserta)}', '${aktif ? 'NONAKTIF' : 'AKTIF'}', null, null, null)">
               Set ${aktif ? 'Nonaktif' : 'Aktif'}
             </button>
             <button class="btn-blue" onclick="simpanDataPeserta('${esc(p.no_peserta)}', '${idSafe}')">
@@ -921,6 +931,7 @@
           </div>
           <div class="kartu-row"><span class="kartu-label">No. Peserta</span><span class="kartu-val">${esc(p.no_peserta)}</span></div>
           <div class="kartu-row"><span class="kartu-label">Nama</span><span class="kartu-val">${esc(p.nama_siswa)}</span></div>
+          <div class="kartu-row"><span class="kartu-label">Keterangan</span><span class="kartu-val">${esc(p.keterangan || '-')}</span></div>
           <div class="kartu-row"><span class="kartu-label">No. WA</span><span class="kartu-val">${esc(p.no_wa || '-')}</span></div>
           <div class="kartu-row"><span class="kartu-label">Izin Daring</span><span class="kartu-val">${aktif ? 'AKTIF' : 'NONAKTIF'} (${esc(p.mapel_izin || 'SEMUA')})</span></div>
           <div class="jadwal-kartu-list">
@@ -932,11 +943,12 @@
       });
     }
 
-    async function ubahIzin(noPeserta, statusBaru, mapelIzinVal, noWaVal) {
+    async function ubahIzin(noPeserta, statusBaru, mapelIzinVal, noWaVal, keteranganVal) {
       const payload = { action: 'admin_update_izin', no_peserta: noPeserta };
       if (statusBaru !== null) payload.status_izin = statusBaru;
       if (mapelIzinVal !== null) payload.mapel_izin = mapelIzinVal;
       if (noWaVal !== null) payload.no_wa = noWaVal;
+      if (keteranganVal !== null) payload.keterangan = keteranganVal;
 
       const json = await apiPost(payload);
       alert(json.message);
@@ -946,7 +958,8 @@
     async function simpanDataPeserta(noPeserta, idSafe) {
       const mapelVal = document.getElementById('mapelizin_' + idSafe).value.trim().toUpperCase();
       const waVal = document.getElementById('nowa_' + idSafe).value.trim();
-      await ubahIzin(noPeserta, null, mapelVal || 'SEMUA', waVal);
+      const ketVal = document.getElementById('ket_' + idSafe).value.trim();
+      await ubahIzin(noPeserta, null, mapelVal || 'SEMUA', waVal, ketVal);
     }
 
     function getFilteredHasil() {
