@@ -37,6 +37,28 @@
       flex-wrap: wrap;
     }
 
+    .alert-belum-box {
+      background: #fffbeb;
+      color: #92400e;
+      border: 1px solid #fcd34d;
+      border-left: 5px solid #d97706;
+      border-radius: 12px;
+      padding: 12px 16px;
+      margin-bottom: 16px;
+      display: flex;
+      justify-content: space-between;
+      align-items: center;
+      gap: 12px;
+      flex-wrap: wrap;
+      font-size: 13px;
+    }
+    .alert-belum-box.aman {
+      background: #f0fdf4;
+      color: #166534;
+      border-color: #86efac;
+      border-left-color: #16a34a;
+    }
+
     .stats-grid {
       display: grid;
       grid-template-columns: repeat(auto-fit, minmax(200px, 1fr));
@@ -218,6 +240,14 @@
         <span id="toastTime" style="font-size:11.5px; color:#047857;"></span>
       </div>
 
+      <div id="alertBelumHariIni" class="alert-belum-box no-print">
+        <div>
+          <strong id="alertBelumTitle">Pengecekan Kehadiran / Pengerjaan Harian</strong>
+          <div id="alertBelumDesc" style="margin-top:2px;">Memuat rekap peserta jadwal hari ini...</div>
+        </div>
+        <button type="button" class="btn-amber" onclick="lompatKeTabStatusHarian('BELUM')">Lihat Daftar Belum Mengerjakan</button>
+      </div>
+
       <div class="stats-grid no-print">
         <div class="stat-card">
           <div class="stat-label">Total Peserta Daring</div>
@@ -225,16 +255,16 @@
           <div id="statPesertaAktifSub" class="stat-sub">0 izin aktif</div>
         </div>
         <div class="stat-card emerald">
-          <div class="stat-label">Sesi Ujian Terbuka</div>
-          <div id="statSesiBuka" class="stat-num">0</div>
-          <div id="statTotalSesiSub" class="stat-sub">dari 0 paket sesi</div>
-        </div>
-        <div class="stat-card blue">
-          <div class="stat-label">Jawaban Terkirim</div>
-          <div id="statHasilMasuk" class="stat-num">0</div>
-          <div id="statHasilSub" class="stat-sub">log hasil ujian terekam</div>
+          <div class="stat-label">Sudah Mengerjakan (Hari Ini)</div>
+          <div id="statSudahHariIni" class="stat-num">0</div>
+          <div id="statSudahSub" class="stat-sub">0 sesi jadwal hari ini</div>
         </div>
         <div class="stat-card amber">
+          <div class="stat-label">Belum Mengerjakan (Hari Ini)</div>
+          <div id="statBelumHariIni" class="stat-num">0</div>
+          <div id="statBelumSub" class="stat-sub">perlu pemantauan / pengingat</div>
+        </div>
+        <div class="stat-card blue">
           <div class="stat-label">Bantuan / Kendala Baru</div>
           <div id="statBantuanBaru" class="stat-num">0</div>
           <div id="statBankSoalSiap" class="stat-sub">0/0 paket soal siap</div>
@@ -242,14 +272,61 @@
       </div>
 
       <div class="tabs no-print">
-        <button class="tab-btn active" onclick="switchTab('sesi', this)">Jadwal, Sesi &amp; Token</button>
+        <button id="btnTabHarian" class="tab-btn active" onclick="switchTab('harian', this)">Sudah vs. Belum Mengerjakan</button>
+        <button class="tab-btn" onclick="switchTab('sesi', this)">Jadwal, Sesi &amp; Token</button>
         <button class="tab-btn" onclick="switchTab('kartu', this)">Kartu Peserta &amp; Format WA</button>
-        <button class="tab-btn" onclick="switchTab('pantau', this)">Pemantauan &amp; Rekap Hasil</button>
+        <button class="tab-btn" onclick="switchTab('pantau', this)">Rekap Semua Hasil</button>
         <button class="tab-btn" onclick="switchTab('bantuan', this)">Bantuan &amp; Kendala (<span id="badgeTabBantuan">0</span>)</button>
       </div>
 
+      <!-- TAB UTAMA BARU: REKAP SUDAH VS BELUM MENGERJAKAN PER TANGGAL -->
+      <div id="tab-harian" class="card no-print">
+        <div class="toolbar">
+          <h3 style="margin:0; margin-right:auto;">Status Pengerjaan Peserta per Hari</h3>
+          <label style="font-size:12.5px; font-weight:700; color:#334155;">
+            Tanggal:
+            <input id="tanggalRekapHarian" type="date" onchange="renderRekapHarian()" />
+          </label>
+          <select id="filterStatusHarian" onchange="renderRekapHarian()">
+            <option value="">Semua (Sudah &amp; Belum)</option>
+            <option value="BELUM">Hanya Belum Mengerjakan</option>
+            <option value="SUDAH">Hanya Sudah Mengerjakan</option>
+          </select>
+          <select id="filterKelasHarian" onchange="renderRekapHarian()">
+            <option value="">Semua Kelas</option>
+          </select>
+          <select id="filterMapelHarian" onchange="renderRekapHarian()">
+            <option value="">Semua Mapel Jadwal</option>
+          </select>
+          <input id="cariHarian" type="text" placeholder="Cari nama / no. peserta / ket..." oninput="renderRekapHarian()" />
+          <button type="button" class="btn-green" onclick="salinDaftarBelumMengerjakan()">Salin Daftar Belum</button>
+        </div>
+
+        <p style="font-size:12.5px; color:#64748b; margin-top:-4px;">
+          Menampilkan peserta aktif yang memiliki jadwal pada tanggal terpilih: siapa yang <strong>SUDAH</strong> submit (beserta nilai &amp; status layar) dan siapa yang <strong>BELUM</strong> mengerjakan.
+        </p>
+
+        <div style="overflow-x:auto;">
+          <table>
+            <thead>
+              <tr>
+                <th>Status</th>
+                <th>No. Peserta</th>
+                <th>Nama Siswa</th>
+                <th>Kelas</th>
+                <th>Keterangan</th>
+                <th>Mapel &amp; Jadwal</th>
+                <th>Nilai / Waktu</th>
+                <th>No. WA</th>
+              </tr>
+            </thead>
+            <tbody id="rekapHarianBody"></tbody>
+          </table>
+        </div>
+      </div>
+
       <!-- TAB 1: JADWAL, SESI & TOKEN -->
-      <div id="tab-sesi" class="card no-print">
+      <div id="tab-sesi" class="card hidden no-print">
         <div class="toolbar">
           <h3 style="margin:0; margin-right:auto;">Jadwal &amp; Pengaturan Sesi Ujian</h3>
           <button type="button" class="btn-primary" onclick="toggleTambahSesi()">+ Tambah Sesi / Mapel Baru</button>
@@ -392,10 +469,10 @@
         <div id="kartuGrid" class="cards-grid"></div>
       </div>
 
-      <!-- TAB 3: PEMANTAUAN & REKAP HASIL -->
+      <!-- TAB 3: REKAP SEMUA HASIL -->
       <div id="tab-pantau" class="card hidden no-print">
         <div class="toolbar">
-          <h3 style="margin:0; margin-right:auto;">Pemantauan &amp; Rekap Hasil Ujian</h3>
+          <h3 style="margin:0; margin-right:auto;">Rekap Seluruh Hasil Ujian</h3>
           <select id="filterKelasHasil" onchange="renderHasilTable()">
             <option value="">Semua Kelas</option>
           </select>
@@ -453,6 +530,75 @@
     let autoRefreshTimer = null;
     let activeWaNoPeserta = '';
     let activeWaIdSafe = '';
+
+    function getTodayLocalYmd_() {
+      const now = new Date();
+      const y = now.getFullYear();
+      const m = String(now.getMonth() + 1).padStart(2, '0');
+      const d = String(now.getDate()).padStart(2, '0');
+      return `${y}-${m}-${d}`;
+    }
+
+    function parseTanggalKeYmdClient_(val) {
+      if (!val) return '';
+      const s = String(val).trim();
+      if (!s) return '';
+
+      let m = s.match(/^(\d{4})[-/](\d{1,2})[-/](\d{1,2})/);
+      if (m) {
+        return `${m[1]}-${String(m[2]).padStart(2, '0')}-${String(m[3]).padStart(2, '0')}`;
+      }
+
+      m = s.match(/^(\d{1,2})[-/](\d{1,2})[-/](\d{4})/);
+      if (m) {
+        return `${m[3]}-${String(m[2]).padStart(2, '0')}-${String(m[1]).padStart(2, '0')}`;
+      }
+
+      const bulanMap = {
+        januari: '01', februari: '02', maret: '03', april: '04', mei: '05', juni: '06',
+        juli: '07', agustus: '08', september: '09', oktober: '10', november: '11', desember: '12'
+      };
+      m = s.toLowerCase().match(/^(\d{1,2})\s+([a-z]+)\s+(\d{4})/);
+      if (m && bulanMap[m[2]]) {
+        return `${m[3]}-${bulanMap[m[2]]}-${String(m[1]).padStart(2, '0')}`;
+      }
+
+      const d = new Date(s);
+      if (!isNaN(d.getTime())) {
+        return `${d.getFullYear()}-${String(d.getMonth() + 1).padStart(2, '0')}-${String(d.getDate()).padStart(2, '0')}`;
+      }
+      return '';
+    }
+
+    function ekstrakTingkatClient_(kelasVal) {
+      const s = String(kelasVal || '').trim().toUpperCase();
+      const m = s.match(/\b(7|8|9)\b/) || s.match(/(7|8|9)/);
+      if (m) return m[1];
+      if (s.includes('VII') && !s.includes('VIII')) return '7';
+      if (s.includes('VIII')) return '8';
+      if (s.includes('IX')) return '9';
+      return '';
+    }
+
+    function ekstrakTingkatSesiClient_(sesi) {
+      const gabungan = [
+        sesi.kode_sesi || '',
+        sesi.kode_mapel || '',
+        sesi.nama_sesi || '',
+        sesi.nama_mapel || ''
+      ].join(' ').toUpperCase();
+      const m = gabungan.match(/(?:^|[-_\s])0?(7|8|9)(?:$|[-_\s])/);
+      return m ? m[1] : 'SEMUA';
+    }
+
+    function isMapelDiizinkanClient_(mapelIzinRaw, kodeMapel) {
+      const s = String(mapelIzinRaw || '').trim().toUpperCase();
+      if (!s || s === 'SEMUA' || s === 'ALL' || s === '*') return true;
+      const list = s.split(/[,;\n|]+/).map(x => x.trim().toUpperCase()).filter(Boolean);
+      const km = String(kodeMapel || '').trim().toUpperCase();
+      const base = km.replace(/[-_]?0?(7|8|9)$/i, '');
+      return list.includes(km) || (base && list.includes(base));
+    }
 
     function esc(s) {
       return String(s || '').replace(/&/g, '&amp;').replace(/</g, '&lt;').replace(/>/g, '&gt;').replace(/"/g, '&quot;');
@@ -515,6 +661,10 @@
         return;
       }
 
+      if (!document.getElementById('tanggalRekapHarian').value) {
+        document.getElementById('tanggalRekapHarian').value = getTodayLocalYmd_();
+      }
+
       document.getElementById('loginCard').classList.add('hidden');
       document.getElementById('adminContent').classList.remove('hidden');
       document.getElementById('btnRefresh').classList.remove('hidden');
@@ -544,6 +694,10 @@
       }
       dashData = Object.assign({ sesi: [], peserta: [], hasil: [], bantuan: [] }, json.data);
 
+      if (!document.getElementById('tanggalRekapHarian').value) {
+        document.getElementById('tanggalRekapHarian').value = getTodayLocalYmd_();
+      }
+
       const curCount = dashData.hasil.length;
       const curBantuanBaru = dashData.bantuan.filter(b => String(b.status_tiket || '').toUpperCase() === 'BARU').length;
       const pelanggaranCount = dashData.hasil.filter(h => String(h.status_submit || '').includes('PELANGGARAN_LAYAR')).length;
@@ -569,35 +723,118 @@
       renderStats();
       renderSesiTable();
       populateFilters();
+      renderRekapHarian();
       renderKartuPeserta();
       renderHasilTable();
       renderBantuanList();
+    }
+
+    function hitungItemsRekapTanggal_(targetYmd) {
+      const ymd = targetYmd || getTodayLocalYmd_();
+      const sesiTanggal = (dashData.sesi || []).filter(s => {
+        const tglSesi = parseTanggalKeYmdClient_(s.jadwal && s.jadwal.tanggal);
+        return tglSesi === ymd;
+      });
+
+      const hasilMap = {};
+      (dashData.hasil || []).forEach(h => {
+        const tglMulai = parseTanggalKeYmdClient_(h.waktu_mulai);
+        const tglSelesai = parseTanggalKeYmdClient_(h.waktu_selesai);
+        const cocokTanggal = (tglSelesai === ymd || tglMulai === ymd || (!tglMulai && !tglSelesai));
+        if (!cocokTanggal) return;
+        const key = `${String(h.no_peserta || '').trim().toUpperCase()}__${String(h.kode_mapel || '').trim().toUpperCase()}`;
+        hasilMap[key] = h;
+      });
+
+      const items = [];
+      const pesertaAktif = (dashData.peserta || []).filter(p => String(p.status_izin || '').trim().toUpperCase() === 'AKTIF');
+
+      pesertaAktif.forEach(p => {
+        const tingkatP = ekstrakTingkatClient_(p.kelas);
+        const sesiCocok = sesiTanggal.filter(s => {
+          const tSesi = ekstrakTingkatSesiClient_(s);
+          const cocokTingkat = (!tingkatP || tSesi === 'SEMUA' || tSesi === tingkatP);
+          if (!cocokTingkat) return false;
+          return isMapelDiizinkanClient_(p.mapel_izin, s.kode_mapel);
+        });
+
+        sesiCocok.forEach(s => {
+          const key = `${String(p.no_peserta || '').trim().toUpperCase()}__${String(s.kode_mapel || '').trim().toUpperCase()}`;
+          const h = hasilMap[key] || null;
+          items.push({
+            status_pengerjaan: h ? 'SUDAH' : 'BELUM',
+            no_peserta: p.no_peserta,
+            nama_siswa: p.nama_siswa,
+            kelas: p.kelas,
+            keterangan: p.keterangan || '-',
+            no_wa: p.no_wa || '',
+            kode_mapel: s.kode_mapel,
+            nama_mapel: s.nama_mapel,
+            jadwal_ringkas: ringkasJadwalPendek(s.jadwal),
+            nilai_akhir: h ? h.nilai_akhir : null,
+            status_submit: h ? (h.status_submit || 'NORMAL') : '',
+            waktu_selesai: h ? (h.waktu_selesai || '') : ''
+          });
+        });
+      });
+
+      return { ymd, sesiTanggal, items };
     }
 
     function renderStats() {
       const totalPeserta = dashData.peserta.length;
       const aktifPeserta = dashData.peserta.filter(p => p.status_izin === 'AKTIF').length;
       const totalSesi = dashData.sesi.length;
-      const bukaSesi = dashData.sesi.filter(s => s.status_ujian === 'BUKA').length;
       const sesiAdaSoal = dashData.sesi.filter(s => (s.jumlah_soal || 0) > 0).length;
-      const pelanggaranCount = dashData.hasil.filter(h => String(h.status_submit || '').includes('PELANGGARAN_LAYAR')).length;
       const bantuanBaru = dashData.bantuan.filter(b => String(b.status_tiket || '').toUpperCase() === 'BARU').length;
+
+      const tglDipilih = document.getElementById('tanggalRekapHarian').value || getTodayLocalYmd_();
+      const { ymd, sesiTanggal, items } = hitungItemsRekapTanggal_(tglDipilih);
+      const sudahCount = items.filter(x => x.status_pengerjaan === 'SUDAH').length;
+      const belumCount = items.filter(x => x.status_pengerjaan === 'BELUM').length;
 
       document.getElementById('statTotalPeserta').textContent = totalPeserta;
       document.getElementById('statPesertaAktifSub').textContent = `${aktifPeserta} izin aktif • ${totalPeserta - aktifPeserta} nonaktif`;
-      document.getElementById('statSesiBuka').textContent = bukaSesi;
-      document.getElementById('statTotalSesiSub').textContent = `dari ${totalSesi} paket sesi terdaftar`;
-      document.getElementById('statHasilMasuk').textContent = dashData.hasil.length;
-      document.getElementById('statHasilSub').textContent = pelanggaranCount > 0 ? `${pelanggaranCount} perlu tinjauan layar` : 'semua status normal';
+      document.getElementById('statSudahHariIni').textContent = sudahCount;
+      document.getElementById('statSudahSub').textContent = `${sesiTanggal.length} sesi terjadwal (${ymd})`;
+      document.getElementById('statBelumHariIni').textContent = belumCount;
+      document.getElementById('statBelumSub').textContent = belumCount > 0 ? 'klik alert di atas untuk lihat daftar' : 'semua peserta terjadwal sudah submit';
       document.getElementById('statBantuanBaru').textContent = bantuanBaru;
       document.getElementById('statBankSoalSiap').textContent = `${sesiAdaSoal}/${totalSesi} paket soal siap`;
       document.getElementById('badgeTabBantuan').textContent = bantuanBaru;
+
+      const alertBox = document.getElementById('alertBelumHariIni');
+      const alertTitle = document.getElementById('alertBelumTitle');
+      const alertDesc = document.getElementById('alertBelumDesc');
+
+      if (sesiTanggal.length === 0) {
+        alertBox.className = 'alert-belum-box aman no-print';
+        alertTitle.textContent = `Tidak Ada Jadwal Sesi pada Tanggal ${ymd}`;
+        alertDesc.textContent = 'Anda bisa mengganti tanggal rekap di tab "Sudah vs. Belum Mengerjakan" untuk mengecek tanggal sesi tertentu.';
+      } else if (belumCount > 0) {
+        alertBox.className = 'alert-belum-box no-print';
+        alertTitle.textContent = `Pemberitahuan (${ymd}): Ada ${belumCount} Peserta Belum Mengerjakan`;
+        alertDesc.textContent = `Sudah mengerjakan: ${sudahCount} • Belum mengerjakan: ${belumCount} dari ${items.length} jadwal peserta aktif hari ini.`;
+      } else {
+        alertBox.className = 'alert-belum-box aman no-print';
+        alertTitle.textContent = `Semua Peserta Terjadwal (${ymd}) Sudah Mengerjakan`;
+        alertDesc.textContent = `Seluruh ${sudahCount} jadwal peserta aktif pada tanggal ${ymd} sudah mengirimkan jawaban.`;
+      }
+    }
+
+    function lompatKeTabStatusHarian(filterStatus) {
+      const btn = document.getElementById('btnTabHarian');
+      switchTab('harian', btn);
+      if (filterStatus) {
+        document.getElementById('filterStatusHarian').value = filterStatus;
+      }
+      renderRekapHarian();
     }
 
     function switchTab(name, btn) {
       document.querySelectorAll('.tab-btn').forEach(b => b.classList.remove('active'));
       if (btn) btn.classList.add('active');
-      ['sesi', 'kartu', 'pantau', 'bantuan'].forEach(t => {
+      ['harian', 'sesi', 'kartu', 'pantau', 'bantuan'].forEach(t => {
         document.getElementById('tab-' + t).classList.toggle('hidden', t !== name);
       });
     }
@@ -702,28 +939,109 @@
         ...dashData.hasil.map(h => h.kelas)
       ].filter(Boolean))].sort();
 
-      const selKartu = document.getElementById('filterKelasKartu');
-      const curKartu = selKartu.value;
-      selKartu.innerHTML = '<option value="">Semua Kelas</option>' +
-        kelasSet.map(k => `<option value="${esc(k)}">${esc(k)}</option>`).join('');
-      selKartu.value = curKartu;
-
-      const selKelasHasil = document.getElementById('filterKelasHasil');
-      const curKelasHasil = selKelasHasil.value;
-      selKelasHasil.innerHTML = '<option value="">Semua Kelas</option>' +
-        kelasSet.map(k => `<option value="${esc(k)}">${esc(k)}</option>`).join('');
-      selKelasHasil.value = curKelasHasil;
+      ['filterKelasKartu', 'filterKelasHasil', 'filterKelasHarian'].forEach(id => {
+        const sel = document.getElementById(id);
+        const cur = sel.value;
+        sel.innerHTML = '<option value="">Semua Kelas</option>' +
+          kelasSet.map(k => `<option value="${esc(k)}">${esc(k)}</option>`).join('');
+        sel.value = cur;
+      });
 
       const mapelSet = [...new Set([
         ...dashData.sesi.map(s => s.kode_mapel),
         ...dashData.hasil.map(h => h.kode_mapel)
       ].filter(Boolean))].sort();
 
-      const selMapelHasil = document.getElementById('filterMapelHasil');
-      const curMapelHasil = selMapelHasil.value;
-      selMapelHasil.innerHTML = '<option value="">Semua Mapel</option>' +
-        mapelSet.map(m => `<option value="${esc(m)}">${esc(m)}</option>`).join('');
-      selMapelHasil.value = curMapelHasil;
+      ['filterMapelHasil', 'filterMapelHarian'].forEach(id => {
+        const sel = document.getElementById(id);
+        const cur = sel.value;
+        const labelDefault = id === 'filterMapelHarian' ? 'Semua Mapel Jadwal' : 'Semua Mapel';
+        sel.innerHTML = `<option value="">${labelDefault}</option>` +
+          mapelSet.map(m => `<option value="${esc(m)}">${esc(m)}</option>`).join('');
+        sel.value = cur;
+      });
+    }
+
+    function getFilteredRekapHarian() {
+      const tglDipilih = document.getElementById('tanggalRekapHarian').value || getTodayLocalYmd_();
+      const { ymd, items } = hitungItemsRekapTanggal_(tglDipilih);
+      renderStats();
+
+      const stFilter = document.getElementById('filterStatusHarian').value;
+      const kFilter = document.getElementById('filterKelasHarian').value;
+      const mFilter = document.getElementById('filterMapelHarian').value;
+      const q = document.getElementById('cariHarian').value.trim().toLowerCase();
+
+      const filtered = items.filter(it => {
+        const matchSt = !stFilter || it.status_pengerjaan === stFilter;
+        const matchK = !kFilter || it.kelas === kFilter;
+        const matchM = !mFilter || it.kode_mapel === mFilter;
+        const matchQ = !q ||
+          String(it.no_peserta || '').toLowerCase().includes(q) ||
+          String(it.nama_siswa || '').toLowerCase().includes(q) ||
+          String(it.kelas || '').toLowerCase().includes(q) ||
+          String(it.keterangan || '').toLowerCase().includes(q) ||
+          String(it.kode_mapel || '').toLowerCase().includes(q);
+        return matchSt && matchK && matchM && matchQ;
+      });
+
+      return { ymd, filtered };
+    }
+
+    function renderRekapHarian() {
+      const { filtered } = getFilteredRekapHarian();
+      const tbody = document.getElementById('rekapHarianBody');
+      tbody.innerHTML = '';
+
+      if (filtered.length === 0) {
+        tbody.innerHTML = '<tr><td colspan="8" style="color:#64748b; text-align:center; padding:16px;">Tidak ada data peserta terjadwal sesuai tanggal/filter yang dipilih.</td></tr>';
+        return;
+      }
+
+      filtered.forEach(it => {
+        const isSudah = it.status_pengerjaan === 'SUDAH';
+        const tr = document.createElement('tr');
+        tr.innerHTML = `
+          <td><span class="badge ${isSudah ? 'b-open' : 'b-warn'}">${isSudah ? 'SUDAH' : 'BELUM'}</span></td>
+          <td><strong>${esc(it.no_peserta)}</strong></td>
+          <td><strong>${esc(it.nama_siswa)}</strong></td>
+          <td>${esc(it.kelas)}</td>
+          <td>${esc(it.keterangan)}</td>
+          <td>
+            <strong>${esc(it.kode_mapel)}</strong> (${esc(it.nama_mapel)})
+            <span class="sub-note">${esc(it.jadwal_ringkas)}</span>
+          </td>
+          <td>
+            ${isSudah
+              ? `<strong>Nilai: ${esc(it.nilai_akhir)}</strong><span class="sub-note">${esc(it.status_submit)}</span>`
+              : '<span style="color:#92400e; font-weight:600;">Belum submit</span>'}
+          </td>
+          <td>${esc(it.no_wa || '-')}</td>
+        `;
+        tbody.appendChild(tr);
+      });
+    }
+
+    async function salinDaftarBelumMengerjakan() {
+      const { ymd, filtered } = getFilteredRekapHarian();
+      const belumList = filtered.filter(it => it.status_pengerjaan === 'BELUM');
+      if (belumList.length === 0) {
+        alert('Tidak ada peserta berstatus BELUM MENGERJAKAN pada filter saat ini.');
+        return;
+      }
+
+      const lines = [
+        `*DAFTAR BELUM MENGERJAKAN (${ymd})*`,
+        '*SMP Nurul Abror Al-Robbaniyin*',
+        '--------------------------------'
+      ];
+      belumList.forEach((b, i) => {
+        lines.push(`${i + 1}. *${b.nama_siswa}* (${b.kelas}) • ${b.kode_mapel} • Ket: ${b.keterangan}`);
+      });
+
+      const teks = lines.join('\n');
+      await salinKeClipboard(teks);
+      alert(`Daftar ${belumList.length} peserta yang belum mengerjakan berhasil disalin ke clipboard.`);
     }
 
     function getFilteredPeserta() {
