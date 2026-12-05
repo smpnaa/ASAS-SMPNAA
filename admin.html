@@ -279,7 +279,7 @@
         <button class="tab-btn" onclick="switchTab('bantuan', this)">Bantuan &amp; Kendala (<span id="badgeTabBantuan">0</span>)</button>
       </div>
 
-      <!-- TAB UTAMA BARU: REKAP SUDAH VS BELUM MENGERJAKAN PER TANGGAL -->
+      <!-- TAB UTAMA: REKAP SUDAH VS BELUM MENGERJAKAN PER TANGGAL -->
       <div id="tab-harian" class="card no-print">
         <div class="toolbar">
           <h3 style="margin:0; margin-right:auto;">Status Pengerjaan Peserta per Hari</h3>
@@ -570,6 +570,58 @@
       return '';
     }
 
+    // Memulihkan NO_PESERTA yang sempat ditafsirkan Google Sheets sebagai Date
+    function resolveNoPesertaAman_(noPesertaRaw, namaSiswa, kelasSiswa) {
+      const raw = String(noPesertaRaw === null || noPesertaRaw === undefined ? '' : noPesertaRaw).trim();
+      const namaClean = String(namaSiswa || '').trim().toUpperCase();
+      const kelasClean = String(kelasSiswa || '').trim().toUpperCase();
+      const pesertaList = Array.isArray(dashData.peserta) ? dashData.peserta : [];
+
+      if (raw) {
+        const exact = pesertaList.find(p => String(p.no_peserta || '').trim().toUpperCase() === raw.toUpperCase());
+        if (exact) return String(exact.no_peserta || '').trim();
+      }
+
+      // Jika raw berbentuk string tanggal hasil Date.toString(), misalnya "Fri Aug 26 2011 00:00:00 GMT+0700..."
+      const mDateStr = raw.match(/^[A-Za-z]{3}\s+([A-Za-z]{3})\s+(\d{1,2})\s+(\d{4})/);
+      let tanggalKandidat = '';
+      if (mDateStr) {
+        const bulanIdx = {
+          Jan: '01', Feb: '02', Mar: '03', Apr: '04', May: '05', Jun: '06',
+          Jul: '07', Aug: '08', Sep: '09', Oct: '10', Nov: '11', Dec: '12'
+        }[mDateStr[1]];
+        const dd = String(mDateStr[2]).padStart(2, '0');
+        const yyyy = String(mDateStr[3]);
+        if (bulanIdx) {
+          tanggalKandidat = `${dd}-${bulanIdx}-${yyyy}`;
+        }
+      }
+
+      if (namaClean) {
+        const byNama = pesertaList.find(p => {
+          const nMatch = String(p.nama_siswa || '').trim().toUpperCase() === namaClean;
+          const kMatch = !kelasClean || String(p.kelas || '').trim().toUpperCase() === kelasClean;
+          return nMatch && kMatch;
+        });
+        if (byNama && String(byNama.no_peserta || '').trim()) {
+          return String(byNama.no_peserta || '').trim();
+        }
+      }
+
+      if (tanggalKandidat) {
+        const byTgl = pesertaList.find(p => {
+          const np = String(p.no_peserta || '').trim();
+          return np === tanggalKandidat || np.replace(/\s+/g, '') === tanggalKandidat;
+        });
+        if (byTgl && String(byTgl.no_peserta || '').trim()) {
+          return String(byTgl.no_peserta || '').trim();
+        }
+        return tanggalKandidat;
+      }
+
+      return raw;
+    }
+
     function ekstrakTingkatClient_(kelasVal) {
       const s = String(kelasVal || '').trim().toUpperCase();
       const m = s.match(/\b(7|8|9)\b/) || s.match(/(7|8|9)/);
@@ -601,7 +653,11 @@
     }
 
     function esc(s) {
-      return String(s || '').replace(/&/g, '&amp;').replace(/</g, '&lt;').replace(/>/g, '&gt;').replace(/"/g, '&quot;');
+      return String(s === null || s === undefined ? '' : s)
+        .replace(/&/g, '&amp;')
+        .replace(/</g, '&lt;')
+        .replace(/>/g, '&gt;')
+        .replace(/"/g, '&quot;');
     }
 
     function normalisasiWa(noRaw) {
@@ -694,6 +750,15 @@
       }
       dashData = Object.assign({ sesi: [], peserta: [], hasil: [], bantuan: [] }, json.data);
 
+      // Normalisasi no_peserta pada setiap baris hasil segera setelah data diterima
+      dashData.hasil = (dashData.hasil || []).map(h => {
+        const noPulih = resolveNoPesertaAman_(h.no_peserta, h.nama_siswa, h.kelas);
+        return Object.assign({}, h, {
+          no_peserta_asli: h.no_peserta,
+          no_peserta: noPulih
+        });
+      });
+
       if (!document.getElementById('tanggalRekapHarian').value) {
         document.getElementById('tanggalRekapHarian').value = getTodayLocalYmd_();
       }
@@ -742,8 +807,16 @@
         const tglSelesai = parseTanggalKeYmdClient_(h.waktu_selesai);
         const cocokTanggal = (tglSelesai === ymd || tglMulai === ymd || (!tglMulai && !tglSelesai));
         if (!cocokTanggal) return;
-        const key = `${String(h.no_peserta || '').trim().toUpperCase()}__${String(h.kode_mapel || '').trim().toUpperCase()}`;
-        hasilMap[key] = h;
+
+        const noP = resolveNoPesertaAman_(h.no_peserta, h.nama_siswa, h.kelas);
+        const kodeM = String(h.kode_mapel || '').trim().toUpperCase();
+        if (noP && kodeM) {
+          hasilMap[`${noP.toUpperCase()}__${kodeM}`] = h;
+        }
+        const namaK = `${String(h.nama_siswa || '').trim().toUpperCase()}__${String(h.kelas || '').trim().toUpperCase()}__${kodeM}`;
+        if (!hasilMap[namaK]) {
+          hasilMap[namaK] = h;
+        }
       });
 
       const items = [];
@@ -759,11 +832,15 @@
         });
 
         sesiCocok.forEach(s => {
-          const key = `${String(p.no_peserta || '').trim().toUpperCase()}__${String(s.kode_mapel || '').trim().toUpperCase()}`;
-          const h = hasilMap[key] || null;
+          const noPesertaStr = String(p.no_peserta === null || p.no_peserta === undefined ? '' : p.no_peserta).trim();
+          const kodeMStr = String(s.kode_mapel || '').trim().toUpperCase();
+          const keyNo = `${noPesertaStr.toUpperCase()}__${kodeMStr}`;
+          const keyNama = `${String(p.nama_siswa || '').trim().toUpperCase()}__${String(p.kelas || '').trim().toUpperCase()}__${kodeMStr}`;
+          const h = hasilMap[keyNo] || hasilMap[keyNama] || null;
+
           items.push({
             status_pengerjaan: h ? 'SUDAH' : 'BELUM',
-            no_peserta: p.no_peserta,
+            no_peserta: noPesertaStr,
             nama_siswa: p.nama_siswa,
             kelas: p.kelas,
             keterangan: p.keterangan || '-',
@@ -935,8 +1012,8 @@
 
     function populateFilters() {
       const kelasSet = [...new Set([
-        ...dashData.peserta.map(p => p.kelas),
-        ...dashData.hasil.map(h => h.kelas)
+        ...dashData.peserta.map(p => String(p.kelas || '').trim()),
+        ...dashData.hasil.map(h => String(h.kelas || '').trim())
       ].filter(Boolean))].sort();
 
       ['filterKelasKartu', 'filterKelasHasil', 'filterKelasHarian'].forEach(id => {
@@ -948,8 +1025,8 @@
       });
 
       const mapelSet = [...new Set([
-        ...dashData.sesi.map(s => s.kode_mapel),
-        ...dashData.hasil.map(h => h.kode_mapel)
+        ...dashData.sesi.map(s => String(s.kode_mapel || '').trim()),
+        ...dashData.hasil.map(h => String(h.kode_mapel || '').trim())
       ].filter(Boolean))].sort();
 
       ['filterMapelHasil', 'filterMapelHarian'].forEach(id => {
@@ -974,8 +1051,8 @@
 
       const filtered = items.filter(it => {
         const matchSt = !stFilter || it.status_pengerjaan === stFilter;
-        const matchK = !kFilter || it.kelas === kFilter;
-        const matchM = !mFilter || it.kode_mapel === mFilter;
+        const matchK = !kFilter || String(it.kelas || '').trim() === kFilter;
+        const matchM = !mFilter || String(it.kode_mapel || '').trim() === mFilter;
         const matchQ = !q ||
           String(it.no_peserta || '').toLowerCase().includes(q) ||
           String(it.nama_siswa || '').toLowerCase().includes(q) ||
@@ -1036,7 +1113,7 @@
         '--------------------------------'
       ];
       belumList.forEach((b, i) => {
-        lines.push(`${i + 1}. *${b.nama_siswa}* (${b.kelas}) • ${b.kode_mapel} • Ket: ${b.keterangan}`);
+        lines.push(`${i + 1}. *${b.nama_siswa}* (${b.kelas}) [${b.no_peserta}] • ${b.kode_mapel} • Ket: ${b.keterangan}`);
       });
 
       const teks = lines.join('\n');
@@ -1048,11 +1125,12 @@
       const kFilter = document.getElementById('filterKelasKartu').value;
       const q = document.getElementById('cariPesertaKartu').value.trim().toLowerCase();
       return dashData.peserta.filter(p => {
-        const matchKelas = !kFilter || p.kelas === kFilter;
+        const noPStr = String(p.no_peserta === null || p.no_peserta === undefined ? '' : p.no_peserta);
+        const matchKelas = !kFilter || String(p.kelas || '').trim() === kFilter;
         const matchQ = !q ||
-          p.no_peserta.toLowerCase().includes(q) ||
-          p.nama_siswa.toLowerCase().includes(q) ||
-          p.kelas.toLowerCase().includes(q) ||
+          noPStr.toLowerCase().includes(q) ||
+          String(p.nama_siswa || '').toLowerCase().includes(q) ||
+          String(p.kelas || '').toLowerCase().includes(q) ||
           String(p.keterangan || '').toLowerCase().includes(q) ||
           String(p.no_wa || '').toLowerCase().includes(q) ||
           String(p.mapel_izin || '').toLowerCase().includes(q);
@@ -1111,7 +1189,7 @@
     }
 
     async function bukaFormatWaPeserta(noPeserta, idSafe) {
-      const peserta = dashData.peserta.find(p => p.no_peserta === noPeserta);
+      const peserta = dashData.peserta.find(p => String(p.no_peserta || '').trim() === String(noPeserta || '').trim());
       if (!peserta) return;
 
       const inputWa = document.getElementById('nowa_' + idSafe);
@@ -1181,7 +1259,8 @@
 
       list.forEach(p => {
         const aktif = p.status_izin === 'AKTIF';
-        const idSafe = esc(p.no_peserta).replace(/[^a-zA-Z0-9_-]/g, '_');
+        const noPStr = String(p.no_peserta === null || p.no_peserta === undefined ? '' : p.no_peserta).trim();
+        const idSafe = esc(noPStr).replace(/[^a-zA-Z0-9_-]/g, '_');
         const sesiKelas = Array.isArray(p.daftar_sesi_kelas) ? p.daftar_sesi_kelas : [];
         const sesiDitampilkan = showAllSesi
           ? sesiKelas
@@ -1193,7 +1272,7 @@
 
         const tr = document.createElement('tr');
         tr.innerHTML = `
-          <td><strong>${esc(p.no_peserta)}</strong></td>
+          <td><strong>${esc(noPStr)}</strong></td>
           <td>${esc(p.nama_siswa)}</td>
           <td>${esc(p.kelas)}</td>
           <td>
@@ -1212,13 +1291,13 @@
           <td><span class="badge ${aktif ? 'b-open' : 'b-close'}">${aktif ? 'AKTIF' : 'NONAKTIF'}</span></td>
           <td>${p.sudah_submit ? `<span class="badge b-done">Selesai (${p.nilai_terakhir})</span>` : 'Belum'}</td>
           <td style="display:flex; gap:5px; flex-wrap:wrap;">
-            <button class="btn-gray" onclick="ubahIzin('${esc(p.no_peserta)}', '${aktif ? 'NONAKTIF' : 'AKTIF'}', null, null, null)">
+            <button class="btn-gray" onclick="ubahIzin('${esc(noPStr)}', '${aktif ? 'NONAKTIF' : 'AKTIF'}', null, null, null)">
               Set ${aktif ? 'Nonaktif' : 'Aktif'}
             </button>
-            <button class="btn-blue" onclick="simpanDataPeserta('${esc(p.no_peserta)}', '${idSafe}')">
+            <button class="btn-blue" onclick="simpanDataPeserta('${esc(noPStr)}', '${idSafe}')">
               Simpan
             </button>
-            <button class="btn-green" onclick="bukaFormatWaPeserta('${esc(p.no_peserta)}', '${idSafe}')">
+            <button class="btn-green" onclick="bukaFormatWaPeserta('${esc(noPStr)}', '${idSafe}')">
               Format WA
             </button>
           </td>
@@ -1247,7 +1326,7 @@
             <strong>KARTU PESERTA CBT</strong>
             <span style="font-size:11.5px; font-weight:700; color:#0f766e;">${esc(p.kelas || '-')}</span>
           </div>
-          <div class="kartu-row"><span class="kartu-label">No. Peserta</span><span class="kartu-val">${esc(p.no_peserta)}</span></div>
+          <div class="kartu-row"><span class="kartu-label">No. Peserta</span><span class="kartu-val">${esc(noPStr)}</span></div>
           <div class="kartu-row"><span class="kartu-label">Nama</span><span class="kartu-val">${esc(p.nama_siswa)}</span></div>
           <div class="kartu-row"><span class="kartu-label">Keterangan</span><span class="kartu-val">${esc(p.keterangan || '-')}</span></div>
           <div class="kartu-row"><span class="kartu-label">No. WA</span><span class="kartu-val">${esc(p.no_wa || '-')}</span></div>
@@ -1285,13 +1364,14 @@
       const mFilter = document.getElementById('filterMapelHasil').value;
       const q = document.getElementById('cariHasil').value.trim().toLowerCase();
       return dashData.hasil.filter(h => {
-        const matchK = !kFilter || h.kelas === kFilter;
-        const matchM = !mFilter || h.kode_mapel === mFilter;
+        const noP = resolveNoPesertaAman_(h.no_peserta, h.nama_siswa, h.kelas);
+        const matchK = !kFilter || String(h.kelas || '').trim() === kFilter;
+        const matchM = !mFilter || String(h.kode_mapel || '').trim() === mFilter;
         const matchQ = !q ||
-          h.no_peserta.toLowerCase().includes(q) ||
-          h.nama_siswa.toLowerCase().includes(q) ||
-          h.kelas.toLowerCase().includes(q) ||
-          h.kode_mapel.toLowerCase().includes(q) ||
+          noP.toLowerCase().includes(q) ||
+          String(h.nama_siswa || '').toLowerCase().includes(q) ||
+          String(h.kelas || '').toLowerCase().includes(q) ||
+          String(h.kode_mapel || '').toLowerCase().includes(q) ||
           String(h.status_submit || '').toLowerCase().includes(q);
         return matchK && matchM && matchQ;
       });
@@ -1303,6 +1383,7 @@
       tbody.innerHTML = '';
 
       list.forEach(h => {
+        const noP = resolveNoPesertaAman_(h.no_peserta, h.nama_siswa, h.kelas);
         const st = String(h.status_submit || 'NORMAL').toUpperCase();
         const badgeCls = st.includes('PELANGGARAN_LAYAR')
           ? 'b-close'
@@ -1310,13 +1391,13 @@
 
         const tr = document.createElement('tr');
         tr.innerHTML = `
-          <td>${esc(h.no_peserta)}</td>
+          <td><strong>${esc(noP)}</strong></td>
           <td><strong>${esc(h.nama_siswa)}</strong></td>
           <td>${esc(h.kelas)}</td>
           <td>${esc(h.kode_mapel)}</td>
-          <td>${h.benar}</td>
-          <td>${h.salah}</td>
-          <td><strong>${h.nilai_akhir}</strong></td>
+          <td>${esc(h.benar ?? h.jumlah_benar ?? 0)}</td>
+          <td>${esc(h.salah ?? h.jumlah_salah ?? 0)}</td>
+          <td><strong>${esc(h.nilai_akhir)}</strong></td>
           <td><span class="badge ${badgeCls}">${esc(h.status_submit || 'NORMAL')}</span></td>
           <td>
             <button type="button" class="btn-red" onclick="resetHasilPeserta('${esc(h.id_log)}', '${esc(h.nama_siswa)}', '${esc(h.kode_mapel)}')">
@@ -1416,13 +1497,14 @@
       const csvLines = [headers.join(',')];
 
       rows.forEach(r => {
+        const noP = resolveNoPesertaAman_(r.no_peserta, r.nama_siswa, r.kelas);
         const line = [
-          r.no_peserta,
+          noP,
           r.nama_siswa,
           r.kelas,
           r.kode_mapel,
-          r.benar,
-          r.salah,
+          r.benar ?? r.jumlah_benar ?? 0,
+          r.salah ?? r.jumlah_salah ?? 0,
           r.nilai_akhir,
           r.status_submit || 'NORMAL'
         ].map(val => `"${String(val ?? '').replace(/"/g, '""')}"`);
