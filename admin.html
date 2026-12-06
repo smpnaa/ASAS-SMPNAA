@@ -110,6 +110,18 @@
     .sub-note { display: block; font-size: 11px; color: #64748b; margin-top: 3px; }
     .toolbar { display: flex; gap: 10px; flex-wrap: wrap; align-items: center; margin-bottom: 12px; }
 
+    .guru-rekap-box {
+      background: #f0fdfa;
+      border: 1px solid #99f6e4;
+      border-radius: 12px;
+      padding: 12px 14px;
+      margin-bottom: 14px;
+      display: flex;
+      gap: 10px;
+      align-items: center;
+      flex-wrap: wrap;
+    }
+
     .add-sesi-box {
       background: #f8fafc;
       border: 1px dashed #94a3b8;
@@ -482,6 +494,18 @@
           <input id="cariHasil" type="text" placeholder="Cari nama / no. peserta..." oninput="renderHasilTable()" />
           <button type="button" class="btn-primary" onclick="exportHasilCsv()">Unduh CSV (Excel)</button>
         </div>
+
+        <div class="guru-rekap-box">
+          <strong style="font-size:12.5px; color:#0f766e;">Kirim Rekap ke Guru Mapel:</strong>
+          <input id="namaGuruRekap" type="text" placeholder="Nama Guru (opsional)" style="width:170px;" />
+          <input id="noWaGuruRekap" type="text" placeholder="No. WA Guru (08... / 628...)" style="width:185px;" />
+          <label style="font-size:12px; color:#334155; display:flex; align-items:center; gap:4px;">
+            <input id="simpanNoWaGuruChk" type="checkbox" checked /> Ingat nomor per mapel
+          </label>
+          <button id="btnKirimRekapGuru" type="button" class="btn-green" onclick="kirimRekapKeGuruMapel()">Kirim Rekap WA ke Guru</button>
+          <span class="sub-note" style="margin:0;">Mengirim hasil sesuai <strong>Kode Mapel</strong> (dan <strong>Kelas</strong> jika difilter) yang sedang dipilih.</span>
+        </div>
+
         <div style="overflow-x:auto;">
           <table>
             <thead>
@@ -570,7 +594,6 @@
       return '';
     }
 
-    // Memulihkan NO_PESERTA yang sempat ditafsirkan Google Sheets sebagai Date
     function resolveNoPesertaAman_(noPesertaRaw, namaSiswa, kelasSiswa) {
       const raw = String(noPesertaRaw === null || noPesertaRaw === undefined ? '' : noPesertaRaw).trim();
       const namaClean = String(namaSiswa || '').trim().toUpperCase();
@@ -582,7 +605,6 @@
         if (exact) return String(exact.no_peserta || '').trim();
       }
 
-      // Jika raw berbentuk string tanggal hasil Date.toString(), misalnya "Fri Aug 26 2011 00:00:00 GMT+0700..."
       const mDateStr = raw.match(/^[A-Za-z]{3}\s+([A-Za-z]{3})\s+(\d{1,2})\s+(\d{4})/);
       let tanggalKandidat = '';
       if (mDateStr) {
@@ -663,8 +685,9 @@
     function normalisasiWa(noRaw) {
       let digits = String(noRaw || '').replace(/\D/g, '');
       if (!digits) return '';
-      if (digits.startsWith('0')) digits = '62' + digits.slice(1);
-      if (digits.startsWith('8')) digits = '62' + digits;
+      if (digits.startsWith('00')) digits = digits.slice(2);
+      if (digits.startsWith('0')) return '62' + digits.slice(1);
+      if (digits.startsWith('8')) return '62' + digits;
       return digits;
     }
 
@@ -750,7 +773,6 @@
       }
       dashData = Object.assign({ sesi: [], peserta: [], hasil: [], bantuan: [] }, json.data);
 
-      // Normalisasi no_peserta pada setiap baris hasil segera setelah data diterima
       dashData.hasil = (dashData.hasil || []).map(h => {
         const noPulih = resolveNoPesertaAman_(h.no_peserta, h.nama_siswa, h.kelas);
         return Object.assign({}, h, {
@@ -1407,6 +1429,47 @@
         `;
         tbody.appendChild(tr);
       });
+    }
+
+    async function kirimRekapKeGuruMapel() {
+      const kodeMapel = document.getElementById('filterMapelHasil').value.trim().toUpperCase();
+      const kelasFilter = document.getElementById('filterKelasHasil').value.trim().toUpperCase();
+      const namaGuru = document.getElementById('namaGuruRekap').value.trim();
+      const noWaGuru = document.getElementById('noWaGuruRekap').value.trim();
+      const simpanNomor = document.getElementById('simpanNoWaGuruChk').checked;
+
+      if (!kodeMapel) {
+        alert('Pilih dulu Kode Mapel pada dropdown "Semua Mapel" di sebelah kanan sebelum mengirim rekap ke guru.');
+        return;
+      }
+
+      const jumlahTampil = getFilteredHasil().length;
+      const konfirmasi = confirm(
+        `Kirim rekap hasil mapel ${kodeMapel}${kelasFilter ? ' (Kelas ' + kelasFilter + ')' : ''} (${jumlahTampil} data) ke WA guru?`
+      );
+      if (!konfirmasi) return;
+
+      const btn = document.getElementById('btnKirimRekapGuru');
+      btn.disabled = true;
+      btn.textContent = 'Mengirim...';
+
+      try {
+        const json = await apiPost({
+          action: 'admin_kirim_rekap_mapel',
+          kode_mapel: kodeMapel,
+          kelas: kelasFilter,
+          nama_guru: namaGuru,
+          no_wa_guru: noWaGuru,
+          simpan_nomor: simpanNomor
+        });
+        alert(json.message);
+        if (json.ok) {
+          document.getElementById('toastText').textContent = json.message;
+        }
+      } finally {
+        btn.disabled = false;
+        btn.textContent = 'Kirim Rekap WA ke Guru';
+      }
     }
 
     async function resetHasilPeserta(idLog, namaSiswa, kodeMapel) {
