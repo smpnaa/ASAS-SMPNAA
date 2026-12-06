@@ -234,7 +234,6 @@
       </div>
     </div>
 
-    <!-- LOGIN ADMIN -->
     <div id="loginCard" class="card no-print" style="max-width:420px; margin:32px auto;">
       <h3>Masuk Panel Panitia</h3>
       <p style="font-size:13.5px; color:#475569;">Masukkan PIN khusus panitia/pengawas.</p>
@@ -245,7 +244,6 @@
       </form>
     </div>
 
-    <!-- KONTEN ADMIN -->
     <div id="adminContent" class="hidden">
       <div id="toastNotif" class="toast-bar no-print">
         <span id="toastText">Siap memantau pelaksanaan ASAS Daring.</span>
@@ -291,7 +289,6 @@
         <button class="tab-btn" onclick="switchTab('bantuan', this)">Bantuan &amp; Kendala (<span id="badgeTabBantuan">0</span>)</button>
       </div>
 
-      <!-- TAB UTAMA: REKAP SUDAH VS BELUM MENGERJAKAN PER TANGGAL -->
       <div id="tab-harian" class="card no-print">
         <div class="toolbar">
           <h3 style="margin:0; margin-right:auto;">Status Pengerjaan Peserta per Hari</h3>
@@ -337,7 +334,6 @@
         </div>
       </div>
 
-      <!-- TAB 1: JADWAL, SESI & TOKEN -->
       <div id="tab-sesi" class="card hidden no-print">
         <div class="toolbar">
           <h3 style="margin:0; margin-right:auto;">Jadwal &amp; Pengaturan Sesi Ujian</h3>
@@ -417,7 +413,6 @@
         </div>
       </div>
 
-      <!-- TAB 2: KARTU PESERTA, IZIN MAPEL & FORMAT WA SIAP SALIN -->
       <div id="tab-kartu" class="card hidden">
         <div class="toolbar no-print">
           <h3 style="margin:0; margin-right:auto;">Kartu Peserta, Izin Mapel &amp; Format WA Siap Salin</h3>
@@ -481,7 +476,6 @@
         <div id="kartuGrid" class="cards-grid"></div>
       </div>
 
-      <!-- TAB 3: REKAP SEMUA HASIL -->
       <div id="tab-pantau" class="card hidden no-print">
         <div class="toolbar">
           <h3 style="margin:0; margin-right:auto;">Rekap Seluruh Hasil Ujian</h3>
@@ -497,13 +491,16 @@
 
         <div class="guru-rekap-box">
           <strong style="font-size:12.5px; color:#0f766e;">Kirim Rekap ke Guru Mapel:</strong>
-          <input id="namaGuruRekap" type="text" placeholder="Nama Guru (opsional)" style="width:170px;" />
-          <input id="noWaGuruRekap" type="text" placeholder="No. WA Guru (08... / 628...)" style="width:185px;" />
+          <select id="pilihGuruDatabase" onchange="terapkanGuruDatabase()" style="min-width:190px;">
+            <option value="">-- Pilih dari Database Guru --</option>
+          </select>
+          <input id="namaGuruRekap" type="text" placeholder="Nama Guru (opsional)" style="width:165px;" />
+          <input id="noWaGuruRekap" type="text" placeholder="No. WA Guru (08... / 628...)" style="width:175px;" />
           <label style="font-size:12px; color:#334155; display:flex; align-items:center; gap:4px;">
             <input id="simpanNoWaGuruChk" type="checkbox" checked /> Ingat nomor per mapel
           </label>
           <button id="btnKirimRekapGuru" type="button" class="btn-green" onclick="kirimRekapKeGuruMapel()">Kirim Rekap WA ke Guru</button>
-          <span class="sub-note" style="margin:0;">Mengirim hasil sesuai <strong>Kode Mapel</strong> (dan <strong>Kelas</strong> jika difilter) yang sedang dipilih.</span>
+          <span id="infoCakupanGuru" class="sub-note" style="margin:0;">Pilih guru dari database (otomatis ambil semua mapel &amp; kelasnya) atau pilih Kode Mapel secara manual.</span>
         </div>
 
         <div style="overflow-x:auto;">
@@ -526,7 +523,6 @@
         </div>
       </div>
 
-      <!-- TAB 4: BANTUAN & PERCAKAPAN KENDALA SISWA -->
       <div id="tab-bantuan" class="card hidden no-print">
         <div class="toolbar">
           <h3 style="margin:0; margin-right:auto;">Bantuan &amp; Percakapan Kendala Siswa</h3>
@@ -548,7 +544,7 @@
     const URL_UJIAN_SISWA = window.location.href.replace(/admin\.html(\?.*)?$/i, 'index.html');
 
     let adminPin = '';
-    let dashData = { sesi: [], peserta: [], hasil: [], bantuan: [] };
+    let dashData = { sesi: [], peserta: [], hasil: [], bantuan: [], guru_mapel: [] };
     let prevHasilCount = null;
     let prevBantuanBaruCount = null;
     let autoRefreshTimer = null;
@@ -771,7 +767,7 @@
         if (isManual) alert(json.message || 'Gagal memuat data admin.');
         return;
       }
-      dashData = Object.assign({ sesi: [], peserta: [], hasil: [], bantuan: [] }, json.data);
+      dashData = Object.assign({ sesi: [], peserta: [], hasil: [], bantuan: [], guru_mapel: [] }, json.data);
 
       dashData.hasil = (dashData.hasil || []).map(h => {
         const noPulih = resolveNoPesertaAman_(h.no_peserta, h.nama_siswa, h.kelas);
@@ -810,6 +806,7 @@
       renderStats();
       renderSesiTable();
       populateFilters();
+      populateGuruDatabase();
       renderRekapHarian();
       renderKartuPeserta();
       renderHasilTable();
@@ -1059,6 +1056,35 @@
           mapelSet.map(m => `<option value="${esc(m)}">${esc(m)}</option>`).join('');
         sel.value = cur;
       });
+    }
+
+    function populateGuruDatabase() {
+      const sel = document.getElementById('pilihGuruDatabase');
+      if (!sel) return;
+      const cur = sel.value;
+      const aktifList = (dashData.guru_mapel || []).filter(g => g.aktif !== 'NONAKTIF');
+      sel.innerHTML = '<option value="">-- Pilih dari Database Guru --</option>' +
+        aktifList.map((g, i) => {
+          const info = [g.kode_mapel || 'Semua Mapel', g.kelas || 'Semua Kelas'].join(' • ');
+          return `<option value="${i}">${esc(g.nama_guru)} (${esc(info)})</option>`;
+        }).join('');
+      if (cur && Number(cur) < aktifList.length) sel.value = cur;
+    }
+
+    function terapkanGuruDatabase() {
+      const sel = document.getElementById('pilihGuruDatabase');
+      const idx = sel.value;
+      const aktifList = (dashData.guru_mapel || []).filter(g => g.aktif !== 'NONAKTIF');
+      if (idx === '' || !aktifList[Number(idx)]) {
+        document.getElementById('infoCakupanGuru').textContent =
+          'Pilih guru dari database (otomatis ambil semua mapel & kelasnya) atau pilih Kode Mapel secara manual.';
+        return;
+      }
+      const g = aktifList[Number(idx)];
+      document.getElementById('namaGuruRekap').value = g.nama_guru || '';
+      document.getElementById('noWaGuruRekap').value = g.no_wa || '';
+      document.getElementById('infoCakupanGuru').textContent =
+        `Cakupan otomatis: Mapel [${g.kode_mapel || 'SEMUA'}] • Kelas [${g.kelas || 'SEMUA'}]`;
     }
 
     function getFilteredRekapHarian() {
@@ -1432,20 +1458,32 @@
     }
 
     async function kirimRekapKeGuruMapel() {
-      const kodeMapel = document.getElementById('filterMapelHasil').value.trim().toUpperCase();
+      const selGuru = document.getElementById('pilihGuruDatabase');
+      const idxGuru = selGuru ? selGuru.value : '';
+      const aktifList = (dashData.guru_mapel || []).filter(g => g.aktif !== 'NONAKTIF');
+      const guruDipilih = (idxGuru !== '' && aktifList[Number(idxGuru)]) ? aktifList[Number(idxGuru)] : null;
+
+      const kodeMapelFilter = document.getElementById('filterMapelHasil').value.trim().toUpperCase();
       const kelasFilter = document.getElementById('filterKelasHasil').value.trim().toUpperCase();
       const namaGuru = document.getElementById('namaGuruRekap').value.trim();
       const noWaGuru = document.getElementById('noWaGuruRekap').value.trim();
       const simpanNomor = document.getElementById('simpanNoWaGuruChk').checked;
 
-      if (!kodeMapel) {
-        alert('Pilih dulu Kode Mapel pada dropdown "Semua Mapel" di sebelah kanan sebelum mengirim rekap ke guru.');
+      let kodeMapelKirim = kodeMapelFilter;
+      let kelasKirim = kelasFilter;
+
+      if (guruDipilih && !kodeMapelFilter && !kelasFilter) {
+        kodeMapelKirim = guruDipilih.kode_mapel || '';
+        kelasKirim = guruDipilih.kelas || '';
+      }
+
+      if (!kodeMapelKirim && !kelasKirim && !guruDipilih) {
+        alert('Pilih guru dari database atau pilih Kode Mapel terlebih dahulu.');
         return;
       }
 
-      const jumlahTampil = getFilteredHasil().length;
       const konfirmasi = confirm(
-        `Kirim rekap hasil mapel ${kodeMapel}${kelasFilter ? ' (Kelas ' + kelasFilter + ')' : ''} (${jumlahTampil} data) ke WA guru?`
+        `Kirim rekap hasil untuk ${namaGuru || 'Guru Mapel'} (Mapel: ${kodeMapelKirim || 'SEMUA'}, Kelas: ${kelasKirim || 'SEMUA'}) ke WA?`
       );
       if (!konfirmasi) return;
 
@@ -1455,9 +1493,9 @@
 
       try {
         const json = await apiPost({
-          action: 'admin_kirim_rekap_mapel',
-          kode_mapel: kodeMapel,
-          kelas: kelasFilter,
+          action: 'admin_kirim_rekap_guru',
+          kode_mapel: kodeMapelKirim,
+          kelas: kelasKirim,
           nama_guru: namaGuru,
           no_wa_guru: noWaGuru,
           simpan_nomor: simpanNomor
