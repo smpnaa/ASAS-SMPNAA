@@ -511,6 +511,8 @@
                 <th>Nama</th>
                 <th>Kelas</th>
                 <th>Kode Mapel</th>
+                <th>Mulai / Selesai (WIB)</th>
+                <th>Durasi</th>
                 <th>Benar</th>
                 <th>Salah</th>
                 <th>Nilai Akhir</th>
@@ -588,6 +590,63 @@
         return `${d.getFullYear()}-${String(d.getMonth() + 1).padStart(2, '0')}-${String(d.getDate()).padStart(2, '0')}`;
       }
       return '';
+    }
+
+    function parseDateClient_(val) {
+      if (!val && val !== 0) return null;
+      const s = String(val).trim();
+      if (!s) return null;
+
+      const mId = s.match(/^(\d{1,2})[\/-](\d{1,2})[\/-](\d{4})(?:\s+(\d{1,2}):(\d{2})(?::(\d{2}))?)?/);
+      if (mId) {
+        const dLocal = new Date(
+          Number(mId[3]),
+          Number(mId[2]) - 1,
+          Number(mId[1]),
+          Number(mId[4] || 0),
+          Number(mId[5] || 0),
+          Number(mId[6] || 0)
+        );
+        if (!isNaN(dLocal.getTime())) return dLocal;
+      }
+
+      const dIso = new Date(s);
+      if (!isNaN(dIso.getTime())) return dIso;
+      return null;
+    }
+
+    function formatJamWibSingkat_(val) {
+      const d = parseDateClient_(val);
+      if (!d) return val ? String(val).trim() : '-';
+      return d.toLocaleTimeString('id-ID', {
+        timeZone: 'Asia/Jakarta',
+        hour: '2-digit',
+        minute: '2-digit',
+        second: '2-digit',
+        hour12: false
+      }) + ' WIB';
+    }
+
+    function hitungDurasiClient_(mulaiVal, selesaiVal) {
+      const dMulai = parseDateClient_(mulaiVal);
+      const dSelesai = parseDateClient_(selesaiVal);
+      if (!dMulai || !dSelesai) return '-';
+
+      const diffMs = dSelesai.getTime() - dMulai.getTime();
+      if (diffMs < 0) return '-';
+
+      const totalDetik = Math.round(diffMs / 1000);
+      if (totalDetik < 60) return `${totalDetik} detik`;
+
+      const totalMenit = Math.floor(totalDetik / 60);
+      const sisaDetik = totalDetik % 60;
+      if (totalMenit < 60) {
+        return sisaDetik > 0 ? `${totalMenit} menit ${sisaDetik} dtk` : `${totalMenit} menit`;
+      }
+
+      const jam = Math.floor(totalMenit / 60);
+      const menit = totalMenit % 60;
+      return menit > 0 ? `${jam} jam ${menit} menit` : `${jam} jam`;
     }
 
     function resolveNoPesertaAman_(noPesertaRaw, namaSiswa, kelasSiswa) {
@@ -771,9 +830,13 @@
 
       dashData.hasil = (dashData.hasil || []).map(h => {
         const noPulih = resolveNoPesertaAman_(h.no_peserta, h.nama_siswa, h.kelas);
+        const durasiFinal = h.durasi_pengerjaan && h.durasi_pengerjaan !== '-'
+          ? h.durasi_pengerjaan
+          : hitungDurasiClient_(h.waktu_mulai, h.waktu_selesai);
         return Object.assign({}, h, {
           no_peserta_asli: h.no_peserta,
-          no_peserta: noPulih
+          no_peserta: noPulih,
+          durasi_pengerjaan: durasiFinal
         });
       });
 
@@ -868,6 +931,7 @@
             nama_mapel: s.nama_mapel,
             jadwal_ringkas: ringkasJadwalPendek(s.jadwal),
             nilai_akhir: h ? h.nilai_akhir : null,
+            durasi_pengerjaan: h ? (h.durasi_pengerjaan || '-') : '-',
             status_submit: h ? (h.status_submit || 'NORMAL') : '',
             waktu_selesai: h ? (h.waktu_selesai || '') : ''
           });
@@ -1138,7 +1202,7 @@
           </td>
           <td>
             ${isSudah
-              ? `<strong>Nilai: ${esc(it.nilai_akhir)}</strong><span class="sub-note">${esc(it.status_submit)}</span>`
+              ? `<strong>Nilai: ${esc(it.nilai_akhir)}</strong><span class="sub-note">Durasi: ${esc(it.durasi_pengerjaan)} • ${esc(it.status_submit)}</span>`
               : '<span style="color:#92400e; font-weight:600;">Belum submit</span>'}
           </td>
           <td>${esc(it.no_wa || '-')}</td>
@@ -1437,12 +1501,21 @@
           ? 'b-close'
           : (st.includes('KELUAR_LAYAR') || st.includes('AUTO_TIMEOUT') ? 'b-warn' : 'b-done');
 
+        const mulaiLabel = h.waktu_mulai_wib || formatJamWibSingkat_(h.waktu_mulai);
+        const selesaiLabel = h.waktu_selesai_wib || formatJamWibSingkat_(h.waktu_selesai);
+        const durasiLabel = h.durasi_pengerjaan || hitungDurasiClient_(h.waktu_mulai, h.waktu_selesai);
+
         const tr = document.createElement('tr');
         tr.innerHTML = `
           <td><strong>${esc(noP)}</strong></td>
           <td><strong>${esc(h.nama_siswa)}</strong></td>
           <td>${esc(h.kelas)}</td>
           <td>${esc(h.kode_mapel)}</td>
+          <td>
+            <div>Mulai: ${esc(mulaiLabel)}</div>
+            <span class="sub-note">Selesai: ${esc(selesaiLabel)}</span>
+          </td>
+          <td><strong>${esc(durasiLabel)}</strong></td>
           <td>${esc(h.benar ?? h.jumlah_benar ?? 0)}</td>
           <td>${esc(h.salah ?? h.jumlah_salah ?? 0)}</td>
           <td><strong>${esc(h.nilai_akhir)}</strong></td>
@@ -1594,16 +1667,27 @@
         return;
       }
 
-      const headers = ['NO_PESERTA', 'NAMA_SISWA', 'KELAS', 'KODE_MAPEL', 'BENAR', 'SALAH', 'NILAI_AKHIR', 'STATUS_SUBMIT'];
+      const headers = [
+        'NO_PESERTA', 'NAMA_SISWA', 'KELAS', 'KODE_MAPEL',
+        'WAKTU_MULAI_WIB', 'WAKTU_SELESAI_WIB', 'DURASI_PENGERJAAN',
+        'BENAR', 'SALAH', 'NILAI_AKHIR', 'STATUS_SUBMIT'
+      ];
       const csvLines = [headers.join(',')];
 
       rows.forEach(r => {
         const noP = resolveNoPesertaAman_(r.no_peserta, r.nama_siswa, r.kelas);
+        const mulaiLabel = r.waktu_mulai_wib || formatJamWibSingkat_(r.waktu_mulai);
+        const selesaiLabel = r.waktu_selesai_wib || formatJamWibSingkat_(r.waktu_selesai);
+        const durasiLabel = r.durasi_pengerjaan || hitungDurasiClient_(r.waktu_mulai, r.waktu_selesai);
+
         const line = [
           noP,
           r.nama_siswa,
           r.kelas,
           r.kode_mapel,
+          mulaiLabel,
+          selesaiLabel,
+          durasiLabel,
           r.benar ?? r.jumlah_benar ?? 0,
           r.salah ?? r.jumlah_salah ?? 0,
           r.nilai_akhir,
