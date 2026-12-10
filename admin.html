@@ -490,7 +490,7 @@
         </div>
 
         <div class="guru-rekap-box">
-          <strong style="font-size:12.5px; color:#0f766e;">Kirim Rekap ke Guru Mapel:</strong>
+          <strong style="font-size:12.5px; color:#0f766e;">Rekap ke Guru Mapel:</strong>
           <select id="pilihGuruDatabase" onchange="terapkanGuruDatabase()" style="min-width:190px;">
             <option value="">-- Pilih dari Database Guru --</option>
           </select>
@@ -499,8 +499,24 @@
           <label style="font-size:12px; color:#334155; display:flex; align-items:center; gap:4px;">
             <input id="simpanNoWaGuruChk" type="checkbox" checked /> Ingat nomor per mapel
           </label>
-          <button id="btnKirimRekapGuru" type="button" class="btn-green" onclick="kirimRekapKeGuruMapel()">Kirim Rekap WA ke Guru</button>
-          <span id="infoCakupanGuru" class="sub-note" style="margin:0;">Pilih guru dari database (otomatis ambil semua mapel &amp; kelasnya) atau pilih Kode Mapel secara manual.</span>
+          <button type="button" class="btn-blue" onclick="bukaFormatWaRekapGuru()">Format WA (Salin / Manual)</button>
+          <button id="btnKirimRekapGuru" type="button" class="btn-green" onclick="kirimRekapKeGuruMapel()">Kirim WA Otomatis</button>
+          <span id="infoCakupanGuru" class="sub-note" style="margin:0;">Pilih guru dari database atau pilih Mapel/Kelas, lalu klik <strong>Format WA</strong> untuk menyalin/mengirim manual ke aplikasi WA.</span>
+        </div>
+
+        <div id="guruWaDraftBox" class="wa-draft-box no-print hidden">
+          <div style="display:flex; justify-content:space-between; align-items:center; gap:8px; flex-wrap:wrap;">
+            <div>
+              <strong style="font-size:13.5px; color:#0f766e;">Format Rekap WA Guru Siap Salin</strong>
+              <span id="guruWaDraftTargetInfo" style="font-size:12px; color:#475569; margin-left:8px;"></span>
+            </div>
+            <div style="display:flex; gap:8px; flex-wrap:wrap;">
+              <button type="button" class="btn-green" onclick="salinTeksDraftRekapGuru()">Salin Teks ke Clipboard</button>
+              <a id="guruWaDraftDirectLink" href="#" target="_blank" rel="noopener" style="background:#0f766e; color:#fff; padding:8px 12px; border-radius:8px; text-decoration:none; font-size:12.5px; font-weight:700;">Buka Chat WA</a>
+              <button type="button" class="btn-gray" onclick="tutupDraftRekapGuru()">Tutup</button>
+            </div>
+          </div>
+          <textarea id="guruWaDraftTextarea"></textarea>
         </div>
 
         <div style="overflow-x:auto;">
@@ -744,6 +760,12 @@
       if (digits.startsWith('0')) return '62' + digits.slice(1);
       if (digits.startsWith('8')) return '62' + digits;
       return digits;
+    }
+
+    function parseCsvListClient_(rawVal) {
+      const s = String(rawVal || '').trim().toUpperCase();
+      if (!s || s === 'SEMUA' || s === 'ALL' || s === '*') return [];
+      return s.split(/[,;\n|]+/).map(x => x.trim().toUpperCase()).filter(Boolean);
     }
 
     function playNotifBeep() {
@@ -1141,7 +1163,7 @@
       const aktifList = (dashData.guru_mapel || []).filter(g => g.aktif !== 'NONAKTIF');
       if (idx === '' || !aktifList[Number(idx)]) {
         document.getElementById('infoCakupanGuru').textContent =
-          'Pilih guru dari database (otomatis ambil semua mapel & kelasnya) atau pilih Kode Mapel secara manual.';
+          'Pilih guru dari database atau pilih Mapel/Kelas, lalu klik Format WA untuk menyalin/mengirim manual ke aplikasi WA.';
         return;
       }
       const g = aktifList[Number(idx)];
@@ -1530,7 +1552,7 @@
       });
     }
 
-    async function kirimRekapKeGuruMapel() {
+    function getTargetRekapGuruClient_() {
       const selGuru = document.getElementById('pilihGuruDatabase');
       const idxGuru = selGuru ? selGuru.value : '';
       const aktifList = (dashData.guru_mapel || []).filter(g => g.aktif !== 'NONAKTIF');
@@ -1540,7 +1562,6 @@
       const kelasFilter = document.getElementById('filterKelasHasil').value.trim().toUpperCase();
       const namaGuru = document.getElementById('namaGuruRekap').value.trim();
       const noWaGuru = document.getElementById('noWaGuruRekap').value.trim();
-      const simpanNomor = document.getElementById('simpanNoWaGuruChk').checked;
 
       let kodeMapelKirim = kodeMapelFilter;
       let kelasKirim = kelasFilter;
@@ -1550,13 +1571,125 @@
         kelasKirim = guruDipilih.kelas || '';
       }
 
-      if (!kodeMapelKirim && !kelasKirim && !guruDipilih) {
+      return {
+        guruDipilih,
+        namaGuru: namaGuru || (guruDipilih ? guruDipilih.nama_guru : ''),
+        noWaGuru: noWaGuru || (guruDipilih ? guruDipilih.no_wa : ''),
+        kodeMapelKirim,
+        kelasKirim
+      };
+    }
+
+    function susunFormatWaRekapGuruClient_(target) {
+      const daftarKodeMapel = parseCsvListClient_(target.kodeMapelKirim);
+      const daftarKelas = parseCsvListClient_(target.kelasKirim);
+
+      const rekapItem = (dashData.hasil || []).filter(item => {
+        const km = String(item.kode_mapel || '').trim().toUpperCase();
+        const kl = String(item.kelas || '').trim().toUpperCase();
+        const matchMapel = daftarKodeMapel.length === 0 || daftarKodeMapel.includes(km);
+        const matchKelas = daftarKelas.length === 0 || daftarKelas.includes(kl);
+        return matchMapel && matchKelas;
+      });
+
+      if (rekapItem.length === 0) return null;
+
+      const totalPeserta = rekapItem.length;
+      const nilaiArr = rekapItem.map(x => Number(x.nilai_akhir || 0));
+      const rataRata = Math.round((nilaiArr.reduce((a, b) => a + b, 0) / totalPeserta) * 100) / 100;
+      const nilaiTertinggi = Math.max.apply(null, nilaiArr);
+      const nilaiTerendah = Math.min.apply(null, nilaiArr);
+
+      const daftarBaris = rekapItem.map((r, idx) => {
+        const km = String(r.kode_mapel || '').trim().toUpperCase();
+        const labelMapel = daftarKodeMapel.length > 1 || daftarKodeMapel.length === 0 ? ` [${km}]` : '';
+        const catatanLayar = (r.status_submit && r.status_submit !== 'NORMAL') ? ` (${r.status_submit})` : '';
+        const durasi = r.durasi_pengerjaan || hitungDurasiClient_(r.waktu_mulai, r.waktu_selesai);
+        const durasiText = (durasi && durasi !== '-') ? ` • Durasi: ${durasi}` : '';
+        return `${idx + 1}. *${r.nama_siswa}* (${r.kelas})${labelMapel} — Nilai: *${r.nilai_akhir}*${durasiText}${catatanLayar}`;
+      }).join('\n');
+
+      const labelMapelHeader = daftarKodeMapel.length > 0 ? daftarKodeMapel.join(', ') : 'Semua Mapel';
+      const labelKelasHeader = daftarKelas.length > 0 ? daftarKelas.join(', ') : 'Semua Kelas';
+      const sapaanGuru = target.namaGuru ? `Yth. *${target.namaGuru}*,` : 'Yth. Guru Pengampu Mapel,';
+
+      return [
+        '*REKAP HASIL UJIAN CBT ASAS DARING*',
+        '*SMP Nurul Abror Al-Robbaniyin*',
+        '--------------------------------',
+        sapaanGuru,
+        `Berikut rekap hasil untuk Mapel *${labelMapelHeader}*`,
+        `Cakupan Kelas : *${labelKelasHeader}*`,
+        `Jumlah Submit : *${totalPeserta} siswa*`,
+        `Rata-rata     : *${rataRata}*`,
+        `Tertinggi/Terendah : *${nilaiTertinggi}* / *${nilaiTerendah}*`,
+        '',
+        '*Daftar Nilai Peserta:*',
+        daftarBaris
+      ].join('\n');
+    }
+
+    async function bukaFormatWaRekapGuru() {
+      const target = getTargetRekapGuruClient_();
+      if (!target.kodeMapelKirim && !target.kelasKirim && !target.guruDipilih) {
+        alert('Pilih guru dari database atau pilih Mapel/Kelas terlebih dahulu.');
+        return;
+      }
+
+      const pesan = susunFormatWaRekapGuruClient_(target);
+      if (!pesan) {
+        alert('Belum ada hasil ujian tercatat pada data dashboard untuk cakupan mapel/kelas tersebut. Klik Refresh Data bila baru ada submit.');
+        return;
+      }
+
+      document.getElementById('guruWaDraftBox').classList.remove('hidden');
+      document.getElementById('guruWaDraftTargetInfo').textContent =
+        `${target.namaGuru || 'Guru Mapel'} • Mapel: ${target.kodeMapelKirim || 'SEMUA'} • Kelas: ${target.kelasKirim || 'SEMUA'} • No. WA: ${target.noWaGuru || 'belum diisi'}`;
+      document.getElementById('guruWaDraftTextarea').value = pesan;
+
+      const waDigits = normalisasiWa(target.noWaGuru);
+      const linkBtn = document.getElementById('guruWaDraftDirectLink');
+      if (waDigits) {
+        linkBtn.href = `https://wa.me/${waDigits}?text=${encodeURIComponent(pesan)}`;
+        linkBtn.style.pointerEvents = 'auto';
+        linkBtn.style.opacity = '1';
+      } else {
+        linkBtn.href = '#';
+        linkBtn.style.pointerEvents = 'none';
+        linkBtn.style.opacity = '0.5';
+      }
+
+      try {
+        await salinKeClipboard(pesan);
+        document.getElementById('toastText').textContent =
+          `Format rekap WA untuk ${target.namaGuru || 'Guru Mapel'} sudah disalin ke clipboard.`;
+      } catch (_) {}
+
+      document.getElementById('guruWaDraftBox').scrollIntoView({ behavior: 'smooth', block: 'nearest' });
+    }
+
+    async function salinTeksDraftRekapGuru() {
+      const teks = document.getElementById('guruWaDraftTextarea').value;
+      if (!teks) return;
+      await salinKeClipboard(teks);
+      alert('Format rekap WA guru berhasil disalin ke clipboard.');
+    }
+
+    function tutupDraftRekapGuru() {
+      document.getElementById('guruWaDraftBox').classList.add('hidden');
+    }
+
+    async function kirimRekapKeGuruMapel() {
+      const target = getTargetRekapGuruClient_();
+      const simpanNomor = document.getElementById('simpanNoWaGuruChk').checked;
+
+      if (!target.kodeMapelKirim && !target.kelasKirim && !target.guruDipilih) {
         alert('Pilih guru dari database atau pilih Kode Mapel terlebih dahulu.');
         return;
       }
 
       const konfirmasi = confirm(
-        `Kirim rekap hasil untuk ${namaGuru || 'Guru Mapel'} (Mapel: ${kodeMapelKirim || 'SEMUA'}, Kelas: ${kelasKirim || 'SEMUA'}) ke WA?`
+        `Kirim rekap hasil untuk ${target.namaGuru || 'Guru Mapel'} (Mapel: ${target.kodeMapelKirim || 'SEMUA'}, Kelas: ${target.kelasKirim || 'SEMUA'}) ke WA?`
       );
       if (!konfirmasi) return;
 
@@ -1567,10 +1700,10 @@
       try {
         const json = await apiPost({
           action: 'admin_kirim_rekap_guru',
-          kode_mapel: kodeMapelKirim,
-          kelas: kelasKirim,
-          nama_guru: namaGuru,
-          no_wa_guru: noWaGuru,
+          kode_mapel: target.kodeMapelKirim,
+          kelas: target.kelasKirim,
+          nama_guru: target.namaGuru,
+          no_wa_guru: target.noWaGuru,
           simpan_nomor: simpanNomor
         });
         alert(json.message);
@@ -1579,7 +1712,7 @@
         }
       } finally {
         btn.disabled = false;
-        btn.textContent = 'Kirim Rekap WA ke Guru';
+        btn.textContent = 'Kirim WA Otomatis';
       }
     }
 
